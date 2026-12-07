@@ -574,13 +574,13 @@ AS $$
   );
 $$;
 
-REVOKE ALL ON FUNCTION public.is_active_trip_member(uuid) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.is_authenticated_email(text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.is_invited_to_trip(uuid) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.is_trip_admin_or_owner(uuid) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.is_trip_owner(uuid) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.current_trip_member_id(uuid) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.can_manage_expense(uuid, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.is_active_trip_member(uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.is_authenticated_email(text) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.is_invited_to_trip(uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.is_trip_admin_or_owner(uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.is_trip_owner(uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.current_trip_member_id(uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.can_manage_expense(uuid, uuid) FROM PUBLIC, anon;
 
 GRANT EXECUTE ON FUNCTION public.is_active_trip_member(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.is_authenticated_email(text) TO authenticated;
@@ -1071,19 +1071,335 @@ CREATE CONSTRAINT TRIGGER expense_participants_verify_sum
   DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW EXECUTE FUNCTION public.verify_expense_participants_sum();
 
-REVOKE ALL ON FUNCTION public.set_updated_at() FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.handle_new_user() FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.handle_auth_user_email_updated() FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.handle_new_trip_owner() FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.guard_profile_mutations() FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.guard_trip_mutations() FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.guard_trip_member_mutations() FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.guard_expense_mutations() FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.guard_settlement_insert() FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.guard_settlement_mutations() FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.guard_settlement_delete() FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.verify_expense_participants_sum_for_expense(uuid) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.verify_expense_participants_sum() FROM PUBLIC;
+-- 5.6 Server-side expense payer & attendance eligibility validation
+CREATE OR REPLACE FUNCTION public.validate_active_expense_payer(
+  p_trip_id uuid,
+  p_payer_member_id uuid
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_status public.membership_status;
+BEGIN
+  SELECT tm.membership_status
+    INTO v_status
+  FROM public.trip_members tm
+  WHERE tm.id = p_payer_member_id
+    AND tm.trip_id = p_trip_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Expense payer % does not belong to trip %', p_payer_member_id, p_trip_id
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF v_status <> 'active' THEN
+    RAISE EXCEPTION 'Expense payer % must be an active trip member (current status: %)', p_payer_member_id, v_status
+      USING ERRCODE = '23514';
+  END IF;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.validate_expense_member_eligibility(
+  p_trip_id uuid,
+  p_member_id uuid,
+  p_expense_date date,
+  p_stop_id uuid DEFAULT NULL
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_member record;
+  v_expense_stop record;
+  v_join_stop record;
+  v_leave_stop record;
+  v_overlaps_earlier boolean;
+  v_overlaps_later boolean;
+BEGIN
+  SELECT
+    tm.membership_status,
+    tm.join_date,
+    tm.leave_date,
+    tm.join_stop_id,
+    tm.leave_stop_id
+    INTO v_member
+  FROM public.trip_members tm
+  WHERE tm.id = p_member_id
+    AND tm.trip_id = p_trip_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Expense participant % does not belong to trip %', p_member_id, p_trip_id
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF v_member.membership_status <> 'active' THEN
+    RAISE EXCEPTION 'Expense participant % must be an active trip member (current status: %)', p_member_id, v_member.membership_status
+      USING ERRCODE = '23514';
+  END IF;
+
+  -- Explicit date attendance boundaries (always enforced when present)
+  IF v_member.join_date IS NOT NULL AND p_expense_date < v_member.join_date THEN
+    RAISE EXCEPTION 'Member % cannot participate in expense on % before join_date %', p_member_id, p_expense_date, v_member.join_date
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF v_member.leave_date IS NOT NULL AND p_expense_date > v_member.leave_date THEN
+    RAISE EXCEPTION 'Member % cannot participate in expense on % after leave_date %', p_member_id, p_expense_date, v_member.leave_date
+      USING ERRCODE = '23514';
+  END IF;
+
+  -- Resolve member stop-based attendance boundaries within the same trip
+  IF v_member.join_stop_id IS NOT NULL THEN
+    SELECT s.stop_order, s.arrival_date, s.departure_date
+      INTO v_join_stop
+    FROM public.trip_stops s
+    WHERE s.id = v_member.join_stop_id
+      AND s.trip_id = p_trip_id;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Member % join_stop_id % does not belong to trip %', p_member_id, v_member.join_stop_id, p_trip_id
+        USING ERRCODE = '23514';
+    END IF;
+  END IF;
+
+  IF v_member.leave_stop_id IS NOT NULL THEN
+    SELECT s.stop_order, s.arrival_date, s.departure_date
+      INTO v_leave_stop
+    FROM public.trip_stops s
+    WHERE s.id = v_member.leave_stop_id
+      AND s.trip_id = p_trip_id;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Member % leave_stop_id % does not belong to trip %', p_member_id, v_member.leave_stop_id, p_trip_id
+        USING ERRCODE = '23514';
+    END IF;
+  END IF;
+
+  IF v_member.join_stop_id IS NOT NULL
+     AND v_member.leave_stop_id IS NOT NULL
+     AND v_leave_stop.stop_order < v_join_stop.stop_order THEN
+    RAISE EXCEPTION 'Member % has invalid stop attendance window (leave stop order % precedes join stop order %)',
+      p_member_id, v_leave_stop.stop_order, v_join_stop.stop_order
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF p_stop_id IS NOT NULL THEN
+    -- Stop-scoped expense: resolve stop within the same trip and check stop order window
+    SELECT s.stop_order, s.arrival_date, s.departure_date
+      INTO v_expense_stop
+    FROM public.trip_stops s
+    WHERE s.id = p_stop_id
+      AND s.trip_id = p_trip_id;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Expense stop % does not belong to trip %', p_stop_id, p_trip_id
+        USING ERRCODE = '23514';
+    END IF;
+
+    IF v_member.join_stop_id IS NOT NULL AND v_expense_stop.stop_order < v_join_stop.stop_order THEN
+      RAISE EXCEPTION 'Member % cannot participate in expense at stop order % before join stop order %',
+        p_member_id, v_expense_stop.stop_order, v_join_stop.stop_order
+        USING ERRCODE = '23514';
+    END IF;
+
+    IF v_member.leave_stop_id IS NOT NULL AND v_expense_stop.stop_order > v_leave_stop.stop_order THEN
+      RAISE EXCEPTION 'Member % cannot participate in expense at stop order % after leave stop order %',
+        p_member_id, v_expense_stop.stop_order, v_leave_stop.stop_order
+        USING ERRCODE = '23514';
+    END IF;
+  ELSIF v_member.join_stop_id IS NOT NULL OR v_member.leave_stop_id IS NOT NULL THEN
+    -- Unscoped expense (stop_id IS NULL) while member has stop boundaries:
+    -- enforce join/leave stop date bounds and reject ambiguous stop transition dates
+    IF v_member.join_stop_id IS NOT NULL THEN
+      IF p_expense_date < v_join_stop.arrival_date THEN
+        RAISE EXCEPTION 'Member % cannot participate in expense on % before join stop arrival date %',
+          p_member_id, p_expense_date, v_join_stop.arrival_date
+          USING ERRCODE = '23514';
+      END IF;
+
+      SELECT EXISTS (
+        SELECT 1
+        FROM public.trip_stops s
+        WHERE s.trip_id = p_trip_id
+          AND s.stop_order < v_join_stop.stop_order
+          AND s.departure_date >= p_expense_date
+      ) INTO v_overlaps_earlier;
+
+      IF v_overlaps_earlier THEN
+        RAISE EXCEPTION 'Expense stop_id is required on % because date overlaps an earlier stop before member % join stop (order %)',
+          p_expense_date, p_member_id, v_join_stop.stop_order
+          USING ERRCODE = '23514';
+      END IF;
+    END IF;
+
+    IF v_member.leave_stop_id IS NOT NULL THEN
+      IF p_expense_date > v_leave_stop.departure_date THEN
+        RAISE EXCEPTION 'Member % cannot participate in expense on % after leave stop departure date %',
+          p_member_id, p_expense_date, v_leave_stop.departure_date
+          USING ERRCODE = '23514';
+      END IF;
+
+      SELECT EXISTS (
+        SELECT 1
+        FROM public.trip_stops s
+        WHERE s.trip_id = p_trip_id
+          AND s.stop_order > v_leave_stop.stop_order
+          AND s.arrival_date <= p_expense_date
+      ) INTO v_overlaps_later;
+
+      IF v_overlaps_later THEN
+        RAISE EXCEPTION 'Expense stop_id is required on % because date overlaps a later stop after member % leave stop (order %)',
+          p_expense_date, p_member_id, v_leave_stop.stop_order
+          USING ERRCODE = '23514';
+      END IF;
+    END IF;
+  END IF;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.guard_expense_payer_and_stop()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  IF TG_OP = 'INSERT'
+     OR NEW.paid_by_member_id IS DISTINCT FROM OLD.paid_by_member_id
+     OR NEW.trip_id IS DISTINCT FROM OLD.trip_id THEN
+    PERFORM public.validate_active_expense_payer(NEW.trip_id, NEW.paid_by_member_id);
+  END IF;
+
+  IF NEW.stop_id IS NOT NULL
+     AND (TG_OP = 'INSERT'
+          OR NEW.stop_id IS DISTINCT FROM OLD.stop_id
+          OR NEW.trip_id IS DISTINCT FROM OLD.trip_id) THEN
+    IF NOT EXISTS (
+      SELECT 1
+      FROM public.trip_stops s
+      WHERE s.id = NEW.stop_id
+        AND s.trip_id = NEW.trip_id
+    ) THEN
+      RAISE EXCEPTION 'Expense stop % does not belong to trip %', NEW.stop_id, NEW.trip_id
+        USING ERRCODE = '23514';
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER expenses_validate_payer_and_stop
+  BEFORE INSERT OR UPDATE OF trip_id, paid_by_member_id, stop_id ON public.expenses
+  FOR EACH ROW EXECUTE FUNCTION public.guard_expense_payer_and_stop();
+
+CREATE OR REPLACE FUNCTION public.validate_expense_participants_on_expense_change()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_expense record;
+  v_participant record;
+BEGIN
+  -- Allow FK ON DELETE SET NULL (stop_id) cascade when deleting a stop without
+  -- rewriting or breaking historical expense snapshots; direct/RPC updates run at depth 1.
+  IF NEW.stop_id IS NULL AND OLD.stop_id IS NOT NULL AND pg_trigger_depth() > 1 THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT e.trip_id, e.expense_date, e.stop_id
+    INTO v_expense
+  FROM public.expenses e
+  WHERE e.id = NEW.id;
+
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+
+  FOR v_participant IN
+    SELECT ep.member_id
+    FROM public.expense_participants ep
+    WHERE ep.expense_id = NEW.id
+  LOOP
+    PERFORM public.validate_expense_member_eligibility(
+      v_expense.trip_id,
+      v_participant.member_id,
+      v_expense.expense_date,
+      v_expense.stop_id
+    );
+  END LOOP;
+
+  RETURN NULL;
+END;
+$$;
+
+CREATE CONSTRAINT TRIGGER expenses_validate_participants_attendance
+  AFTER UPDATE OF expense_date, stop_id ON public.expenses
+  DEFERRABLE INITIALLY IMMEDIATE
+  FOR EACH ROW
+  WHEN (OLD.expense_date IS DISTINCT FROM NEW.expense_date OR OLD.stop_id IS DISTINCT FROM NEW.stop_id)
+  EXECUTE FUNCTION public.validate_expense_participants_on_expense_change();
+
+CREATE OR REPLACE FUNCTION public.guard_expense_participant_attendance()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_expense record;
+BEGIN
+  SELECT e.expense_date, e.stop_id
+    INTO v_expense
+  FROM public.expenses e
+  WHERE e.id = NEW.expense_id
+    AND e.trip_id = NEW.trip_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Expense % not found in trip %', NEW.expense_id, NEW.trip_id
+      USING ERRCODE = '23514';
+  END IF;
+
+  PERFORM public.validate_expense_member_eligibility(
+    NEW.trip_id,
+    NEW.member_id,
+    v_expense.expense_date,
+    v_expense.stop_id
+  );
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER expense_participants_validate_attendance
+  BEFORE INSERT OR UPDATE ON public.expense_participants
+  FOR EACH ROW EXECUTE FUNCTION public.guard_expense_participant_attendance();
+
+REVOKE ALL ON FUNCTION public.set_updated_at() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.handle_new_user() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.handle_auth_user_email_updated() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.handle_new_trip_owner() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.guard_profile_mutations() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.guard_trip_mutations() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.guard_trip_member_mutations() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.guard_expense_mutations() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.guard_settlement_insert() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.guard_settlement_mutations() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.guard_settlement_delete() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.verify_expense_participants_sum_for_expense(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.verify_expense_participants_sum() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.validate_active_expense_payer(uuid, uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.validate_expense_member_eligibility(uuid, uuid, date, uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.guard_expense_payer_and_stop() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.validate_expense_participants_on_expense_change() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.guard_expense_participant_attendance() FROM PUBLIC, anon, authenticated;
 
 -- =============================================================================
 -- 6. TABLE / COLUMN PRIVILEGES & ROW LEVEL SECURITY (RLS) POLICIES
@@ -1098,7 +1414,10 @@ ALTER TABLE public.expenses ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.expense_participants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.settlements ENABLE ROW LEVEL SECURITY;
 
--- Zero privileges for unauthenticated anonymous callers across all domain tables
+-- Deterministic schema & table privileges (independent of Supabase default grants).
+-- Preserves migration owner and service_role privileges untouched.
+GRANT USAGE ON SCHEMA public TO authenticated;
+
 REVOKE ALL ON TABLE
   public.profiles,
   public.trips,
@@ -1108,17 +1427,25 @@ REVOKE ALL ON TABLE
   public.expenses,
   public.expense_participants,
   public.settlements
-FROM anon;
+FROM PUBLIC, anon, authenticated;
 
--- profiles: users may only read their own row and update full_name / avatar_url.
+-- profiles: SELECT own row; column-scoped UPDATE on full_name & avatar_url only.
 -- Signup provisioning and email updates are handled exclusively by auth.users triggers.
-REVOKE INSERT, UPDATE, DELETE ON TABLE public.profiles FROM authenticated;
 GRANT SELECT ON TABLE public.profiles TO authenticated;
 GRANT UPDATE (full_name, avatar_url) ON TABLE public.profiles TO authenticated;
 
--- settlements: clients may SELECT, INSERT, and only UPDATE status/payment confirmation
--- fields on pending settlements; DELETE is completely revoked.
-REVOKE UPDATE, DELETE ON TABLE public.settlements FROM authenticated;
+-- Collaborative tables whose RLS policies cover SELECT, INSERT, UPDATE, and DELETE.
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+  public.trips,
+  public.trip_members,
+  public.trip_stops,
+  public.trip_legs,
+  public.expenses,
+  public.expense_participants
+TO authenticated;
+
+-- settlements: SELECT, INSERT, and column-scoped UPDATE for pending -> settled/cancelled;
+-- no DELETE privilege (matches zero DELETE RLS policies and guard_settlement_delete).
 GRANT SELECT, INSERT ON TABLE public.settlements TO authenticated;
 GRANT UPDATE (status, payment_method, payment_reference) ON TABLE public.settlements TO authenticated;
 
@@ -1466,6 +1793,10 @@ AS $$
 DECLARE
   v_currency char(3);
   v_expense_id uuid;
+  v_participant_count bigint;
+  v_share_sum bigint;
+  v_min_share bigint;
+  v_max_share bigint;
 BEGIN
   IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
@@ -1530,6 +1861,33 @@ BEGIN
     (elem ->> 'share_minor')::bigint
   FROM jsonb_array_elements(p_participants) AS elem;
 
+  SELECT
+    COUNT(*),
+    COALESCE(SUM(ep.share_minor), 0),
+    MIN(ep.share_minor),
+    MAX(ep.share_minor)
+    INTO v_participant_count, v_share_sum, v_min_share, v_max_share
+  FROM public.expense_participants ep
+  WHERE ep.trip_id = p_trip_id
+    AND ep.expense_id = v_expense_id;
+
+  IF v_participant_count = 0 THEN
+    RAISE EXCEPTION 'Expense % must have at least one participant split', v_expense_id
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF v_share_sum <> p_amount_minor THEN
+    RAISE EXCEPTION 'Expense % participant shares sum to % minor units, expected %',
+      v_expense_id, v_share_sum, p_amount_minor
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF p_split_type = 'equal' AND (v_max_share - v_min_share) > 1 THEN
+    RAISE EXCEPTION 'Equal-split expense % shares differ by more than 1 minor unit (min %, max %)',
+      v_expense_id, v_min_share, v_max_share
+      USING ERRCODE = '23514';
+  END IF;
+
   RETURN v_expense_id;
 END;
 $$;
@@ -1555,6 +1913,10 @@ SET search_path = public, pg_temp
 AS $$
 DECLARE
   v_trip_id uuid;
+  v_participant_count bigint;
+  v_share_sum bigint;
+  v_min_share bigint;
+  v_max_share bigint;
 BEGIN
   IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
@@ -1566,6 +1928,9 @@ BEGIN
     RAISE EXCEPTION 'p_participants must be a non-empty JSON array'
       USING ERRCODE = '22023';
   END IF;
+
+  -- Defer attendance re-check while replacing participant rows inside this RPC transaction
+  SET CONSTRAINTS expenses_validate_participants_attendance DEFERRED;
 
   UPDATE public.expenses
   SET
@@ -1602,6 +1967,36 @@ BEGIN
     (elem ->> 'member_id')::uuid,
     (elem ->> 'share_minor')::bigint
   FROM jsonb_array_elements(p_participants) AS elem;
+
+  -- Re-validate immediately before returning
+  SET CONSTRAINTS expenses_validate_participants_attendance IMMEDIATE;
+
+  SELECT
+    COUNT(*),
+    COALESCE(SUM(ep.share_minor), 0),
+    MIN(ep.share_minor),
+    MAX(ep.share_minor)
+    INTO v_participant_count, v_share_sum, v_min_share, v_max_share
+  FROM public.expense_participants ep
+  WHERE ep.trip_id = v_trip_id
+    AND ep.expense_id = p_expense_id;
+
+  IF v_participant_count = 0 THEN
+    RAISE EXCEPTION 'Expense % must have at least one participant split', p_expense_id
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF v_share_sum <> p_amount_minor THEN
+    RAISE EXCEPTION 'Expense % participant shares sum to % minor units, expected %',
+      p_expense_id, v_share_sum, p_amount_minor
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF p_split_type = 'equal' AND (v_max_share - v_min_share) > 1 THEN
+    RAISE EXCEPTION 'Equal-split expense % shares differ by more than 1 minor unit (min %, max %)',
+      p_expense_id, v_min_share, v_max_share
+      USING ERRCODE = '23514';
+  END IF;
 
   RETURN p_expense_id;
 END;
@@ -1700,9 +2095,9 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.create_expense_with_participants(uuid, text, bigint, public.expense_category, uuid, date, public.split_type, jsonb, uuid, text, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.update_expense_with_participants(uuid, text, bigint, public.expense_category, uuid, date, public.split_type, jsonb, uuid, text, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.accept_trip_invite(uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.create_expense_with_participants(uuid, text, bigint, public.expense_category, uuid, date, public.split_type, jsonb, uuid, text, text) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.update_expense_with_participants(uuid, text, bigint, public.expense_category, uuid, date, public.split_type, jsonb, uuid, text, text) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.accept_trip_invite(uuid) FROM PUBLIC, anon;
 
 GRANT EXECUTE ON FUNCTION public.create_expense_with_participants(uuid, text, bigint, public.expense_category, uuid, date, public.split_type, jsonb, uuid, text, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.update_expense_with_participants(uuid, text, bigint, public.expense_category, uuid, date, public.split_type, jsonb, uuid, text, text) TO authenticated;

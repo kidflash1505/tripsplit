@@ -14,12 +14,12 @@
    Every monetary column (`total_budget_minor`, `estimated_cost_minor`, `amount_minor`, `share_minor`) uses `bigint`. Floating-point types (`float`, `real`, `double precision`) and variable-precision rounding ambiguities are avoided entirely.
 3. **Cross-Trip Isolation via Composite Foreign Keys**:
    Composite unique keys `(trip_id, id)` on `trip_stops`, `trip_members`, and `expenses`, plus `(id, currency)` on `trips`, guarantee at the database constraint level that legs, participants, expenses, and settlements can never link records across different trips or mix currencies within a trip.
-4. **Historical Expense Immutability for Mid-Trip Joiners & Early Leavers**:
-   Attendance boundaries (`join_date`, `leave_date`, `join_stop_id`, `leave_stop_id` on `trip_members`) only inform which members are pre-checked as participants for *newly created* expenses. Once an expense is committed, its split resides explicitly in `expense_participants`. Adding a late joiner or changing someone's leave stop **never** retroactively alters earlier expenses.
+4. **Server-Side Expense Attendance Validation & Historical Snapshot Preservation**:
+   Attendance boundaries (`join_date`, `leave_date`, `join_stop_id`, `leave_stop_id`, and `membership_status` on `trip_members`) are enforced directly at the database level for both direct table writes and RPC calls when creating or editing expenses/splits (`validate_active_expense_payer` & `validate_expense_member_eligibility`). Once committed, splits live explicitly in `expense_participants`, so later attendance adjustments **never** retroactively rewrite historical expense records.
 5. **Exact Split Sum Integrity at Commit Time**:
    A `DEFERRABLE INITIALLY DEFERRED` constraint trigger enforces that every committed expense has at least one participant row and `SUM(expense_participants.share_minor) = expenses.amount_minor` (and equal-split variance $\le 1$ minor unit).
-6. **Defense-in-Depth RLS + Immutability Guards**:
-   Every table enforces RLS scoped strictly to `TO authenticated` (no `anon` access), backed by `SECURITY DEFINER` membership helper functions and `BEFORE UPDATE` guard triggers that block privilege escalation or tampering with ownership/audit columns.
+6. **Defense-in-Depth RLS, Explicit Privileges & Immutability Guards**:
+   All 8 application tables explicitly revoke default grants from `PUBLIC`, `anon`, and `authenticated` before issuing deterministic RLS-aligned grants (`GRANT USAGE ON SCHEMA public TO authenticated`), enforce RLS scoped strictly to `TO authenticated`, harden functions via `REVOKE ALL FROM PUBLIC, anon[, authenticated]` + `SET search_path = public, pg_temp`, and pair policies with trigger guards blocking privilege escalation, invalid attendance splits, and tampering with financial/audit history.
 7. **Supabase Realtime Ready**:
    All collaborative tables are added to `supabase_realtime` with `REPLICA IDENTITY FULL`, and `expense_participants` denormalizes `trip_id` so clients can subscribe with `trip_id=eq.<trip_uuid>` on all channels.
 
@@ -247,9 +247,23 @@ Recorded peer-to-peer repayments between trip members. Financial history is appe
    - Early leaver (e.g., Sophia Dubois leaving at Stop 3 Milan on `2026-06-19`): `leave_date = '2026-06-19'`, `leave_stop_id = <milan_stop_id>`.
    - Derived flags (`isMidTripJoiner`, `isEarlyLeaver`) are evaluated dynamically by comparing `join_date > trip.start_date` and `leave_date < trip.end_date`.
 2. **How Expense Responsibility Works**:
-   - When creating a new expense on date `expense_date` (or at `stop_id`), the client uses member attendance windows to **pre-select** eligible participants (and the payer can override checkboxes or switch to `'exact'` amounts).
+   - When creating a new expense on date `expense_date` (or at `stop_id`), the client uses member attendance windows to **pre-select** eligible participants (and the payer can override checkboxes or switch to `'exact'` amounts within the valid attendance window).
    - Once saved, the exact participating members and their `share_minor` values are persisted in `expense_participants`.
-   - **Why historical expenses are never corrupted**: Because balances sum `expense_participants` directly rather than dynamically re-dividing past `expenses` across current `trip_members`, adding a new member mid-trip or updating `join_date` / `leave_date` **never** retroactively shifts earlier expenses onto late joiners.
+   - **Why historical expenses are never corrupted**: Because balances sum `expense_participants` directly rather than dynamically re-dividing past `expenses` across current `trip_members`, adding a new member mid-trip or updating `join_date` / `leave_date` later **never** retroactively rewrites earlier `expense_participants` allocations.
+3. **Server-Side Expense Payer & Attendance Validation (Triggers + RPCs)**:
+   Every direct table write and RPC (`create_expense_with_participants`, `update_expense_with_participants`) enforces attendance integrity using SQLSTATE `23514` (`check_violation`):
+   - **Payer & Stop Membership (`guard_expense_payer_and_stop` / `validate_active_expense_payer`)**: `BEFORE INSERT OR UPDATE OF trip_id, paid_by_member_id, stop_id ON public.expenses` guarantees `paid_by_member_id` belongs to the same trip with `membership_status = 'active'`, and any non-null `stop_id` belongs to the same trip (preventing cross-trip stops).
+   - **Participant Attendance (`guard_expense_participant_attendance` / `validate_expense_member_eligibility`)**: `BEFORE INSERT OR UPDATE ON public.expense_participants` enforces:
+     - Same-trip `trip_id` and `membership_status = 'active'` (rejecting `'invited'` and `'removed'` members),
+     - Explicit date bounds (`expense_date >= join_date` when set, `expense_date <= leave_date` when set),
+     - When `expense.stop_id IS NOT NULL`: resolves `expense.stop_id`, `join_stop_id`, and `leave_stop_id` within the same trip and rejects participation when `expense_stop.stop_order < join_stop.stop_order` or `expense_stop.stop_order > leave_stop.stop_order`.
+   - **Safe Behavior When `expense.stop_id IS NULL` With Stop Boundaries**:
+     - Stop-based membership boundaries are **never silently bypassed** by omitting `stop_id`.
+     - When a member has `join_stop_id` and `expense.stop_id IS NULL`, `validate_expense_member_eligibility()` enforces `expense_date >= join_stop.arrival_date` **and** rejects `expense_date` if any earlier trip stop (`stop_order < join_stop.stop_order`) overlaps `expense_date` (`departure_date >= expense_date`), requiring an explicit `stop_id`.
+     - Symmetrically, when a member has `leave_stop_id` and `expense.stop_id IS NULL`, it enforces `expense_date <= leave_stop.departure_date` **and** rejects `expense_date` if any later trip stop (`stop_order > leave_stop.stop_order`) overlaps `expense_date` (`arrival_date <= expense_date`).
+   - **Expense Date/Stop Edits (`expenses_validate_participants_attendance`)**:
+     - A `DEFERRABLE INITIALLY IMMEDIATE` constraint trigger (`AFTER UPDATE OF expense_date, stop_id`) immediately re-validates all linked `expense_participants` if `expense_date` or `stop_id` changes via direct `UPDATE`. Inside `update_expense_with_participants()`, the constraint is deferred while old participants are replaced in the same transaction and immediately restored via `SET CONSTRAINTS ... IMMEDIATE`.
+     - Editing unrelated columns (such as `notes`, `title`, or `receipt_url`) does not re-trigger attendance rejection against historical snapshots, and FK `ON DELETE SET NULL (stop_id)` stop deletions (`pg_trigger_depth() > 1`) preserve historical expense splits cleanly.
 
 ---
 
@@ -287,11 +301,27 @@ Because $\sum_m \text{paidMinor}(m) = \sum_m \text{shareMinor}(m)$ (guaranteed b
 
 ---
 
-## 6. Row Level Security (RLS) Model
+## 6. Row Level Security (RLS) & Explicit Privileges Model
 
-All 8 tables have RLS enabled, revoke all privileges from `anon`, and define policies exclusively `TO authenticated`. Column-level grants further restrict client updates on `profiles` and `settlements`.
+All 8 tables enable RLS, explicitly `REVOKE ALL` privileges from `PUBLIC`, `anon`, and `authenticated` before issuing deterministic RLS-aligned grants, grant `USAGE ON SCHEMA public TO authenticated`, and define policies exclusively `TO authenticated`. Migration owner and `service_role` privileges remain untouched.
 
-### 6.1 Permission Matrix
+### 6.1 Explicit Table, Column & Function Privileges Matrix
+
+| Object / Scope | `PUBLIC` | `anon` | `authenticated` | `service_role` / Migration Owner |
+| --- | --- | --- | --- | --- |
+| **Schema `public`** | Default schema grants unmodified | None on domain objects | `USAGE` explicitly granted | Preserved |
+| **`public.profiles`** | None (`REVOKE ALL`) | None (`REVOKE ALL`) | `SELECT`; `UPDATE (full_name, avatar_url)` only; no `INSERT`, `DELETE`, `TRUNCATE`, `REFERENCES`, `TRIGGER` | Preserved |
+| **`public.trips`** | None (`REVOKE ALL`) | None (`REVOKE ALL`) | `SELECT, INSERT, UPDATE, DELETE` (no `TRUNCATE`, `REFERENCES`, `TRIGGER`) | Preserved |
+| **`public.trip_members`** | None (`REVOKE ALL`) | None (`REVOKE ALL`) | `SELECT, INSERT, UPDATE, DELETE` (no `TRUNCATE`, `REFERENCES`, `TRIGGER`) | Preserved |
+| **`public.trip_stops`** | None (`REVOKE ALL`) | None (`REVOKE ALL`) | `SELECT, INSERT, UPDATE, DELETE` (no `TRUNCATE`, `REFERENCES`, `TRIGGER`) | Preserved |
+| **`public.trip_legs`** | None (`REVOKE ALL`) | None (`REVOKE ALL`) | `SELECT, INSERT, UPDATE, DELETE` (no `TRUNCATE`, `REFERENCES`, `TRIGGER`) | Preserved |
+| **`public.expenses`** | None (`REVOKE ALL`) | None (`REVOKE ALL`) | `SELECT, INSERT, UPDATE, DELETE` (no `TRUNCATE`, `REFERENCES`, `TRIGGER`) | Preserved |
+| **`public.expense_participants`** | None (`REVOKE ALL`) | None (`REVOKE ALL`) | `SELECT, INSERT, UPDATE, DELETE` (no `TRUNCATE`, `REFERENCES`, `TRIGGER`) | Preserved |
+| **`public.settlements`** | None (`REVOKE ALL`) | None (`REVOKE ALL`) | `SELECT, INSERT`; `UPDATE (status, payment_method, payment_reference)` only; no `DELETE`, `TRUNCATE`, `REFERENCES`, `TRIGGER` | Preserved |
+| **7 RLS helper functions + 3 client RPCs** | Revoked (`FROM PUBLIC, anon`) | Revoked (`FROM PUBLIC, anon`) | `EXECUTE` explicitly granted | Preserved |
+| **18 trigger & internal validation functions** | Revoked (`FROM PUBLIC, anon, authenticated`) | Revoked (`FROM PUBLIC, anon, authenticated`) | Revoked (`FROM PUBLIC, anon, authenticated`) | Preserved (triggers & `SECURITY DEFINER` callers execute cleanly) |
+
+### 6.2 RLS Role Permission Matrix
 
 | Resource / Action | Owner (`role='owner'`) | Admin (`role='admin'`) | Member (`role='member'`) | Invited (`status='invited'`) | Non-Member |
 | --- | --- | --- | --- | --- | --- |
@@ -306,21 +336,21 @@ All 8 tables have RLS enabled, revoke all privileges from `anon`, and define pol
 | **Remove `trip_members`** | Yes (anyone except self) | Yes (`member` rows only) | No | No | No |
 | **Manage `trip_stops` & `trip_legs`** | Select + Write | Select + Write | Select only | No | No |
 | **View `expenses` & `expense_participants`** | Yes | Yes | Yes | No | No |
-| **Create `expenses` (+ splits)** | Yes | Yes | Yes (`created_by = auth.uid()`) | No | No |
-| **Edit / Delete `expenses` (+ splits)** | Any in trip | Any in trip | Only if `created_by = auth.uid()` or `paid_by_member_id` is self | No | No |
+| **Create `expenses` (+ splits)** | Yes | Yes | Yes (`created_by = auth.uid()`; active payer & attendance verified) | No | No |
+| **Edit / Delete `expenses` (+ splits)** | Any in trip (attendance validated on date/stop/participant edits) | Any in trip (attendance validated on date/stop/participant edits) | Only if `created_by = auth.uid()` or `paid_by_member_id` is self (attendance validated) | No | No |
 | **View `settlements`** | Yes | Yes | Yes | No | No |
 | **Record `settlements`** | Any in trip | Any in trip | Only if `recorded_by = auth.uid()` and self is `from_member_id` or `to_member_id` | No | No |
 | **Update `settlements`** | Cancel (`pending -> cancelled`) or confirm (`pending -> settled`) only; settled/cancelled rows immutable | Cancel (`pending -> cancelled`) or confirm (`pending -> settled`) only; settled/cancelled rows immutable | Cancel (`pending -> cancelled`) or confirm (`pending -> settled`) only if involved / `recorded_by` | No | No |
 | **Delete `settlements`** | **No** (all client deletes blocked, including `pending`/`cancelled`; `settled` unconditionally undeletable) | **No** | **No** | **No** | **No** |
 
-### 6.2 Key Security Mechanisms
+### 6.3 Key Security Mechanisms
 - **Authoritative & Verified `auth.users.email` Invitation Matching**: `is_authenticated_email(text)`, `is_invited_to_trip(uuid)`, and `accept_trip_invite(uuid)` match email-only invitations (`user_id IS NULL`) exclusively against `auth.users.email` **with `auth.users.email_confirmed_at IS NOT NULL`** (case-insensitive trimmed equality on non-blank strings), never `public.profiles.email`. Unverified users cannot preview invited trips/member rows (`trips_select_member_or_invited`, `trip_members_select_authorized`) or claim email-based invitations (`accept_trip_invite`). Direct `user_id`-assigned invitations (`tm.user_id = auth.uid()`) remain supported, and `'removed'` memberships can never be reactivated via `accept_trip_invite()`.
 - **Profile Privacy & Column-Level Privileges**: Co-travelers cannot read other users' `profiles` rows (`profiles_select_self` restricts `SELECT` to `id = auth.uid()`); shared member cards render from `trip_members.display_name` and `trip_members.avatar_url`. Direct client `INSERT`/`DELETE` on `profiles` is revoked, `UPDATE` is granted only on `(full_name, avatar_url)`, and `guard_profile_mutations()` rejects any client change to `id` or `email`. Signup provisioning (`on_auth_user_created`) and Auth email changes (`on_auth_user_email_updated`) keep `profiles` synced from `auth.users`.
-- **Recursion-free RLS helpers**: `is_active_trip_member`, `is_invited_to_trip`, `is_authenticated_email`, `is_trip_admin_or_owner`, `is_trip_owner`, `current_trip_member_id`, and `can_manage_expense` are `SECURITY DEFINER` with `SET search_path = public, pg_temp`, `REVOKE ALL FROM PUBLIC`, and `GRANT EXECUTE TO authenticated`.
+- **Recursion-free RLS helpers & Function Hardening**: `is_active_trip_member`, `is_invited_to_trip`, `is_authenticated_email`, `is_trip_admin_or_owner`, `is_trip_owner`, `current_trip_member_id`, and `can_manage_expense` are `SECURITY DEFINER` with `SET search_path = public, pg_temp`, `REVOKE ALL FROM PUBLIC, anon`, and `GRANT EXECUTE TO authenticated`. Internal trigger/validation functions revoke `EXECUTE` from `PUBLIC`, `anon`, and `authenticated`.
 - **`INSERT ... RETURNING *` on `trips`**: The `trips` `SELECT` policy explicitly includes `owner_id = auth.uid()`, so `INSERT INTO trips ... RETURNING *` succeeds immediately in the same statement before the `AFTER INSERT` trigger inserts the owner's `trip_members` row.
 - **Settlement Cancellation vs. Deletion & Unconditional Immutability Guards**: `guard_settlement_insert()`, `guard_settlement_mutations()`, and `guard_settlement_delete()`, paired with `REVOKE DELETE`, zero `DELETE` policies, and column-scoped `GRANT UPDATE (status, payment_method, payment_reference)`, enforce that `'settled'` and `'cancelled'` rows cannot be edited, `'pending'` rows can only transition to `'settled'` (server-stamped `settled_at = now()`) or be **cancelled** (`'cancelled'`, clearing `settled_at = NULL`, metadata frozen, audit trail preserved), and `'settled'` mistakes are corrected strictly via an auditable reversing settlement (`reverses_settlement_id`, limited to at most one non-cancelled reversal per settled entry by `settlements_reverses_settlement_uidx`).
 - **Remaining Operational Considerations**:
-  1. **Database + Auth Email Verification Alignment**: Email verification (`auth.users.email_confirmed_at IS NOT NULL`) is now enforced directly inside database invitation helpers and `accept_trip_invite()`. Still ensure Supabase Auth is configured to require real email verification (never auto-confirming unverified signups) so legitimate invitees receive `email_confirmed_at` only after proving email ownership.
+  1. **Database + Auth Email Verification Alignment**: Email verification (`auth.users.email_confirmed_at IS NOT NULL`) is enforced directly inside database invitation helpers and `accept_trip_invite()`. Still ensure Supabase Auth is configured to require real email verification (never auto-confirming unverified signups) so legitimate invitees receive `email_confirmed_at` only after proving email ownership.
   2. **Invited Email Visibility Inside Active Trips**: Active trip members can view `trip_members.invited_email` while an invitation is `'invited'`; once claimed via `accept_trip_invite()`, `invited_email` is cleared to `NULL`.
   3. **Settlement Records Block Authenticated Hard Deletion of Parent Trips (Archive Instead)**: `guard_settlement_delete()` unconditionally blocks `'settled'` deletions for all roles **and** blocks `authenticated`/`anon` deletion of `'pending'` and `'cancelled'` settlement rows. Because deleting a parent `trips` row cascades to `settlements`, **any** existing settlement record (`pending`, `cancelled`, or `settled`) prevents authenticated hard deletion of that trip. Applications should archive completed or inactive trips by updating `trips.status = 'completed'` rather than hard-deleting them (reserving `DELETE FROM trips` strictly for unused draft trips with zero settlements; privileged backend roles can only delete non-settled rows, while `'settled'` records remain permanently undeletable).
   4. **Re-inviting Previously Removed Members**: Because `accept_trip_invite()` locks and rejects reactivation if the user already has a `'removed'` `trip_members` row for the trip, owners/admins who intend to reinstate a removed member must explicitly update that member's existing `trip_members` row rather than creating a separate email-only invite.
@@ -407,7 +437,25 @@ FROM pg_policies
 WHERE schemaname = 'public'
 ORDER BY tablename, cmd, policyname;
 
--- 4. Verify column-level privileges on profiles and settlements for authenticated
+-- 4. Verify explicit table privileges across PUBLIC, anon, and authenticated
+SELECT table_name, grantee, string_agg(privilege_type, ', ' ORDER BY privilege_type) AS privileges
+FROM information_schema.table_privileges
+WHERE table_schema = 'public'
+  AND table_name IN (
+    'profiles',
+    'trips',
+    'trip_stops',
+    'trip_legs',
+    'trip_members',
+    'expenses',
+    'expense_participants',
+    'settlements'
+  )
+  AND grantee IN ('PUBLIC', 'anon', 'authenticated')
+GROUP BY table_name, grantee
+ORDER BY table_name, grantee;
+
+-- 5. Verify column-level privileges on profiles and settlements for authenticated
 SELECT table_name, column_name, privilege_type
 FROM information_schema.column_privileges
 WHERE grantee = 'authenticated'
@@ -415,14 +463,14 @@ WHERE grantee = 'authenticated'
   AND table_name IN ('profiles', 'settlements')
 ORDER BY table_name, privilege_type, column_name;
 
--- 5. Verify constraint triggers (deferred sum checks) and immutability/lifecycle triggers
+-- 6. Verify constraint triggers (deferred sum & attendance checks) and guard triggers
 SELECT tgname, tgrelid::regclass AS table_name, tgdeferrable, tginitdeferred
 FROM pg_trigger
 WHERE NOT tgisinternal
   AND tgrelid::regclass::text LIKE 'public.%'
 ORDER BY table_name, tgname;
 
--- 6. Verify Realtime publication membership and REPLICA IDENTITY FULL ('f')
+-- 7. Verify Realtime publication membership and REPLICA IDENTITY FULL ('f')
 SELECT
   c.relname AS table_name,
   c.relreplident AS replica_identity,
@@ -447,4 +495,18 @@ WHERE n.nspname = 'public'
     'settlements'
   )
 ORDER BY c.relname;
+```
+
+### 9.3 Running Automated pgTAP Database Security Tests
+The migration security and financial integrity test suite lives at [`supabase/tests/database_security.test.sql`](../supabase/tests/database_security.test.sql) (70 pgTAP assertions running inside a clean `BEGIN ... ROLLBACK` transaction):
+
+```bash
+supabase db reset
+supabase test db
+```
+
+Alternatively, run directly against a local PostgreSQL 15+ Supabase instance with `pgtap` installed:
+
+```bash
+pg_prove -d "<LOCAL_POSTGRES_URL>" supabase/tests/database_security.test.sql
 ```
