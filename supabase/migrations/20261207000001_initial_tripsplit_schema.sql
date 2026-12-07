@@ -157,7 +157,7 @@ CREATE TABLE public.trip_legs (
   to_stop_id uuid NOT NULL,
   transport_mode public.transport_mode NOT NULL,
   duration_minutes integer CHECK (duration_minutes IS NULL OR duration_minutes >= 0),
-  distance_km integer CHECK (distance_km IS NULL OR distance_km >= 0),
+  distance_km numeric(8, 2) CHECK (distance_km IS NULL OR distance_km >= 0),
   estimated_cost_minor bigint NOT NULL DEFAULT 0 CHECK (estimated_cost_minor >= 0),
   carrier text,
   booking_ref text,
@@ -208,6 +208,8 @@ CREATE TABLE public.trip_members (
   CONSTRAINT trip_members_trip_id_id_uq UNIQUE (trip_id, id),
   CONSTRAINT trip_members_identity_chk
     CHECK (membership_status <> 'invited' OR user_id IS NOT NULL OR invited_email IS NOT NULL),
+  CONSTRAINT trip_members_invited_email_nonblank_chk
+    CHECK (invited_email IS NULL OR char_length(btrim(invited_email)) > 0),
   CONSTRAINT trip_members_owner_active_chk
     CHECK (role <> 'owner' OR (user_id IS NOT NULL AND membership_status = 'active')),
   CONSTRAINT trip_members_dates_chk
@@ -227,7 +229,7 @@ CREATE UNIQUE INDEX trip_members_trip_user_uidx
   WHERE user_id IS NOT NULL;
 
 CREATE UNIQUE INDEX trip_members_trip_email_uidx
-  ON public.trip_members (trip_id, lower(invited_email))
+  ON public.trip_members (trip_id, lower(btrim(invited_email)))
   WHERE invited_email IS NOT NULL;
 
 CREATE UNIQUE INDEX trip_members_one_owner_per_trip_uidx
@@ -311,8 +313,10 @@ COMMENT ON TABLE public.expense_participants IS
 -- -----------------------------------------------------------------------------
 -- 2.8 settlements
 -- Recorded peer-to-peer debt repayments reducing net trip balances.
--- Suggested minimum-cash-flow settlement steps are computed dynamically from
--- expenses, expense_participants, and settled settlements rather than persisted.
+-- Once settled or cancelled, rows are immutable and cannot be deleted; mistakes
+-- on settled records are corrected via a reversing entry referencing
+-- reverses_settlement_id. Suggested settlement transfers are computed
+-- dynamically rather than persisted.
 -- -----------------------------------------------------------------------------
 CREATE TABLE public.settlements (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -324,11 +328,13 @@ CREATE TABLE public.settlements (
   status public.settlement_status NOT NULL DEFAULT 'settled',
   payment_method text NOT NULL DEFAULT '',
   payment_reference text NOT NULL DEFAULT '',
-  settled_at timestamptz DEFAULT now(),
+  settled_at timestamptz,
   recorded_by uuid REFERENCES public.profiles (id) ON DELETE SET NULL,
+  reverses_settlement_id uuid,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
 
+  CONSTRAINT settlements_trip_id_id_uq UNIQUE (trip_id, id),
   CONSTRAINT settlements_trip_currency_fk
     FOREIGN KEY (trip_id, currency)
     REFERENCES public.trips (id, currency)
@@ -341,7 +347,13 @@ CREATE TABLE public.settlements (
     FOREIGN KEY (trip_id, to_member_id)
     REFERENCES public.trip_members (trip_id, id)
     ON DELETE NO ACTION,
+  CONSTRAINT settlements_reverses_fk
+    FOREIGN KEY (trip_id, reverses_settlement_id)
+    REFERENCES public.settlements (trip_id, id)
+    ON DELETE NO ACTION,
   CONSTRAINT settlements_distinct_members_chk CHECK (from_member_id <> to_member_id),
+  CONSTRAINT settlements_no_self_reverse_chk
+    CHECK (reverses_settlement_id IS NULL OR reverses_settlement_id <> id),
   CONSTRAINT settlements_settled_at_chk
     CHECK (
       (status = 'settled' AND settled_at IS NOT NULL)
@@ -350,7 +362,7 @@ CREATE TABLE public.settlements (
 );
 
 COMMENT ON TABLE public.settlements IS
-  'Recorded peer-to-peer repayment events with payment method/reference audit metadata.';
+  'Immutable financial ledger of peer-to-peer repayments and audited reversal entries.';
 
 -- =============================================================================
 -- 3. INDEXES
@@ -376,7 +388,7 @@ CREATE INDEX trip_members_trip_user_active_idx
   WHERE membership_status = 'active' AND user_id IS NOT NULL;
 
 CREATE INDEX trip_members_invited_email_idx
-  ON public.trip_members (lower(invited_email))
+  ON public.trip_members (lower(btrim(invited_email)))
   WHERE membership_status = 'invited' AND invited_email IS NOT NULL;
 
 -- expenses
@@ -410,11 +422,15 @@ CREATE INDEX settlements_from_member_idx
 CREATE INDEX settlements_to_member_idx
   ON public.settlements (trip_id, to_member_id);
 
+CREATE UNIQUE INDEX settlements_reverses_settlement_uidx
+  ON public.settlements (reverses_settlement_id)
+  WHERE reverses_settlement_id IS NOT NULL AND status <> 'cancelled';
+
 -- =============================================================================
 -- 4. RLS & MEMBERSHIP HELPER FUNCTIONS
 -- =============================================================================
 -- SECURITY DEFINER helpers run as the schema owner to bypass RLS on
--- trip_members/profiles during policy evaluation, avoiding infinite recursion.
+-- trip_members/auth.users during policy evaluation, avoiding infinite recursion.
 -- All helpers pin search_path = public, pg_temp and revoke PUBLIC execute.
 -- =============================================================================
 
@@ -434,6 +450,23 @@ AS $$
   );
 $$;
 
+CREATE OR REPLACE FUNCTION public.is_authenticated_email(p_email text)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM auth.users u
+    WHERE u.id = auth.uid()
+      AND u.email IS NOT NULL
+      AND p_email IS NOT NULL
+      AND lower(btrim(u.email)) = lower(btrim(p_email))
+  );
+$$;
+
 CREATE OR REPLACE FUNCTION public.is_invited_to_trip(p_trip_id uuid)
 RETURNS boolean
 LANGUAGE sql
@@ -444,15 +477,16 @@ AS $$
   SELECT EXISTS (
     SELECT 1
     FROM public.trip_members tm
-    LEFT JOIN public.profiles p ON p.id = auth.uid()
+    LEFT JOIN auth.users u ON u.id = auth.uid()
     WHERE tm.trip_id = p_trip_id
       AND tm.membership_status = 'invited'
       AND (
         tm.user_id = auth.uid()
         OR (
-          tm.invited_email IS NOT NULL
-          AND p.email IS NOT NULL
-          AND lower(tm.invited_email) = lower(p.email)
+          tm.user_id IS NULL
+          AND tm.invited_email IS NOT NULL
+          AND u.email IS NOT NULL
+          AND lower(btrim(tm.invited_email)) = lower(btrim(u.email))
         )
       )
   );
@@ -507,25 +541,6 @@ AS $$
   LIMIT 1;
 $$;
 
-CREATE OR REPLACE FUNCTION public.shares_trip_with(p_profile_id uuid)
-RETURNS boolean
-LANGUAGE sql
-STABLE
-SECURITY DEFINER
-SET search_path = public, pg_temp
-AS $$
-  SELECT EXISTS (
-    SELECT 1
-    FROM public.trip_members me
-    JOIN public.trip_members other
-      ON other.trip_id = me.trip_id
-    WHERE me.user_id = auth.uid()
-      AND me.membership_status = 'active'
-      AND other.user_id = p_profile_id
-      AND other.membership_status IN ('active', 'invited', 'removed')
-  );
-$$;
-
 CREATE OR REPLACE FUNCTION public.can_manage_expense(p_trip_id uuid, p_expense_id uuid)
 RETURNS boolean
 LANGUAGE sql
@@ -551,19 +566,19 @@ AS $$
 $$;
 
 REVOKE ALL ON FUNCTION public.is_active_trip_member(uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.is_authenticated_email(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.is_invited_to_trip(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.is_trip_admin_or_owner(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.is_trip_owner(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.current_trip_member_id(uuid) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.shares_trip_with(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.can_manage_expense(uuid, uuid) FROM PUBLIC;
 
 GRANT EXECUTE ON FUNCTION public.is_active_trip_member(uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.is_authenticated_email(text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.is_invited_to_trip(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.is_trip_admin_or_owner(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.is_trip_owner(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.current_trip_member_id(uuid) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.shares_trip_with(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.can_manage_expense(uuid, uuid) TO authenticated;
 
 -- =============================================================================
@@ -648,7 +663,29 @@ CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
 
--- 5.3 Auto-insert trip owner as active 'owner' in trip_members on trip creation
+-- Keep public.profiles.email synced when auth.users.email changes
+CREATE OR REPLACE FUNCTION public.handle_auth_user_email_updated()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  UPDATE public.profiles
+  SET email = NEW.email
+  WHERE id = NEW.id;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER on_auth_user_email_updated
+  AFTER UPDATE OF email ON auth.users
+  FOR EACH ROW
+  WHEN (OLD.email IS DISTINCT FROM NEW.email)
+  EXECUTE FUNCTION public.handle_auth_user_email_updated();
+
+-- 5.3 Auto-insert trip owner as active 'owner' in trip_members on trip creation.
+-- Leaves invited_email NULL so private profile email is not copied into trip_members.
 CREATE OR REPLACE FUNCTION public.handle_new_trip_owner()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -677,7 +714,7 @@ BEGIN
   VALUES (
     NEW.id,
     NEW.owner_id,
-    v_profile.email,
+    NULL,
     COALESCE(NULLIF(btrim(v_profile.full_name), ''), 'Trip Owner'),
     v_profile.avatar_url,
     'owner',
@@ -695,14 +732,38 @@ CREATE TRIGGER on_trip_created_add_owner
   AFTER INSERT ON public.trips
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_trip_owner();
 
--- 5.4 Immutability & privilege-escalation guard triggers
+-- 5.4 Immutability, privilege-escalation, and financial integrity guard triggers
+CREATE OR REPLACE FUNCTION public.guard_profile_mutations()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  IF current_user IN ('authenticated', 'anon') THEN
+    IF NEW.id IS DISTINCT FROM OLD.id THEN
+      RAISE EXCEPTION 'Changing profiles.id is not permitted'
+        USING ERRCODE = '42501';
+    END IF;
+    IF NEW.email IS DISTINCT FROM OLD.email THEN
+      RAISE EXCEPTION 'Changing profiles.email directly is not permitted; email is managed by Supabase Auth'
+        USING ERRCODE = '42501';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER profiles_guard_mutations
+  BEFORE UPDATE ON public.profiles
+  FOR EACH ROW EXECUTE FUNCTION public.guard_profile_mutations();
+
 CREATE OR REPLACE FUNCTION public.guard_trip_mutations()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = public, pg_temp
 AS $$
 BEGIN
-  IF auth.uid() IS NOT NULL AND NEW.owner_id IS DISTINCT FROM OLD.owner_id THEN
+  IF current_user IN ('authenticated', 'anon') AND NEW.owner_id IS DISTINCT FROM OLD.owner_id THEN
     RAISE EXCEPTION 'Changing trip owner_id directly is not permitted'
       USING ERRCODE = '42501';
   END IF;
@@ -725,7 +786,7 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
-  IF auth.uid() IS NOT NULL THEN
+  IF current_user IN ('authenticated', 'anon') THEN
     IF OLD.user_id IS NOT NULL AND NEW.user_id IS DISTINCT FROM OLD.user_id THEN
       RAISE EXCEPTION 'Rebinding an already assigned trip_members.user_id is not permitted'
         USING ERRCODE = '42501';
@@ -765,7 +826,7 @@ BEGIN
     RAISE EXCEPTION 'Changing expenses.trip_id is not permitted'
       USING ERRCODE = '42501';
   END IF;
-  IF auth.uid() IS NOT NULL AND NEW.created_by IS DISTINCT FROM OLD.created_by THEN
+  IF current_user IN ('authenticated', 'anon') AND NEW.created_by IS DISTINCT FROM OLD.created_by THEN
     RAISE EXCEPTION 'Changing expenses.created_by is not permitted'
       USING ERRCODE = '42501';
   END IF;
@@ -777,27 +838,107 @@ CREATE TRIGGER expenses_guard_mutations
   BEFORE UPDATE ON public.expenses
   FOR EACH ROW EXECUTE FUNCTION public.guard_expense_mutations();
 
+CREATE OR REPLACE FUNCTION public.guard_settlement_insert()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_orig public.settlements%ROWTYPE;
+BEGIN
+  IF NEW.status = 'cancelled' THEN
+    RAISE EXCEPTION 'Settlements cannot be created in cancelled status'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF NEW.status = 'pending' THEN
+    NEW.settled_at := NULL;
+  ELSIF NEW.status = 'settled' THEN
+    IF current_user IN ('authenticated', 'anon') THEN
+      NEW.settled_at := now();
+    ELSE
+      NEW.settled_at := COALESCE(NEW.settled_at, now());
+    END IF;
+  END IF;
+
+  IF NEW.reverses_settlement_id IS NOT NULL THEN
+    SELECT * INTO v_orig
+    FROM public.settlements s
+    WHERE s.id = NEW.reverses_settlement_id
+      AND s.trip_id = NEW.trip_id;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Referenced settlement % not found in trip %', NEW.reverses_settlement_id, NEW.trip_id
+        USING ERRCODE = '23514';
+    END IF;
+
+    IF v_orig.status <> 'settled' THEN
+      RAISE EXCEPTION 'Only settled settlements can be reversed (current status: %)', v_orig.status
+        USING ERRCODE = '23514';
+    END IF;
+
+    IF v_orig.reverses_settlement_id IS NOT NULL THEN
+      RAISE EXCEPTION 'A reversal settlement cannot itself be reversed'
+        USING ERRCODE = '23514';
+    END IF;
+
+    IF NEW.from_member_id <> v_orig.to_member_id
+       OR NEW.to_member_id <> v_orig.from_member_id
+       OR NEW.amount_minor <> v_orig.amount_minor
+       OR NEW.currency <> v_orig.currency THEN
+      RAISE EXCEPTION 'Reversal settlement must swap payer/recipient and match original amount and currency'
+        USING ERRCODE = '23514';
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER settlements_guard_insert
+  BEFORE INSERT ON public.settlements
+  FOR EACH ROW EXECUTE FUNCTION public.guard_settlement_insert();
+
 CREATE OR REPLACE FUNCTION public.guard_settlement_mutations()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = public, pg_temp
 AS $$
 BEGIN
-  IF NEW.trip_id IS DISTINCT FROM OLD.trip_id THEN
-    RAISE EXCEPTION 'Changing settlements.trip_id is not permitted'
+  IF OLD.status IN ('settled', 'cancelled') THEN
+    RAISE EXCEPTION 'Settlements with status % are immutable and cannot be modified', OLD.status
       USING ERRCODE = '42501';
   END IF;
-  IF auth.uid() IS NOT NULL THEN
-    IF NEW.recorded_by IS DISTINCT FROM OLD.recorded_by THEN
-      RAISE EXCEPTION 'Changing settlements.recorded_by is not permitted'
-        USING ERRCODE = '42501';
-    END IF;
-    IF NEW.from_member_id IS DISTINCT FROM OLD.from_member_id
-       OR NEW.to_member_id IS DISTINCT FROM OLD.to_member_id THEN
-      RAISE EXCEPTION 'Changing settlement payer or recipient is not permitted'
-        USING ERRCODE = '42501';
+
+  IF NEW.id IS DISTINCT FROM OLD.id
+     OR NEW.trip_id IS DISTINCT FROM OLD.trip_id
+     OR NEW.from_member_id IS DISTINCT FROM OLD.from_member_id
+     OR NEW.to_member_id IS DISTINCT FROM OLD.to_member_id
+     OR NEW.amount_minor IS DISTINCT FROM OLD.amount_minor
+     OR NEW.currency IS DISTINCT FROM OLD.currency
+     OR NEW.recorded_by IS DISTINCT FROM OLD.recorded_by
+     OR NEW.reverses_settlement_id IS DISTINCT FROM OLD.reverses_settlement_id
+     OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+    RAISE EXCEPTION 'Settlement financial and audit fields are immutable after creation'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF OLD.status = 'pending' THEN
+    IF NEW.status = 'pending' THEN
+      RAISE EXCEPTION 'Pending settlements may only transition to settled or cancelled'
+        USING ERRCODE = '23514';
+    ELSIF NEW.status = 'settled' THEN
+      NEW.settled_at := now();
+    ELSIF NEW.status = 'cancelled' THEN
+      IF NEW.payment_method IS DISTINCT FROM OLD.payment_method
+         OR NEW.payment_reference IS DISTINCT FROM OLD.payment_reference THEN
+        RAISE EXCEPTION 'Cannot modify payment metadata when cancelling a pending settlement'
+          USING ERRCODE = '42501';
+      END IF;
+      NEW.settled_at := NULL;
     END IF;
   END IF;
+
   RETURN NEW;
 END;
 $$;
@@ -805,6 +946,30 @@ $$;
 CREATE TRIGGER settlements_guard_mutations
   BEFORE UPDATE ON public.settlements
   FOR EACH ROW EXECUTE FUNCTION public.guard_settlement_mutations();
+
+CREATE OR REPLACE FUNCTION public.guard_settlement_delete()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  IF OLD.status = 'settled' THEN
+    RAISE EXCEPTION 'Settled financial records are immutable and cannot be deleted'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF current_user IN ('authenticated', 'anon') THEN
+    RAISE EXCEPTION 'Deleting settlement records is not permitted; cancel pending settlements or create a reversal for settled records'
+      USING ERRCODE = '42501';
+  END IF;
+
+  RETURN OLD;
+END;
+$$;
+
+CREATE TRIGGER settlements_guard_delete
+  BEFORE DELETE ON public.settlements
+  FOR EACH ROW EXECUTE FUNCTION public.guard_settlement_delete();
 
 -- 5.5 Deferred constraint trigger enforcing exact expense split sums
 CREATE OR REPLACE FUNCTION public.verify_expense_participants_sum_for_expense(p_expense_id uuid)
@@ -899,16 +1064,20 @@ CREATE CONSTRAINT TRIGGER expense_participants_verify_sum
 
 REVOKE ALL ON FUNCTION public.set_updated_at() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.handle_new_user() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.handle_auth_user_email_updated() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.handle_new_trip_owner() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.guard_profile_mutations() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.guard_trip_mutations() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.guard_trip_member_mutations() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.guard_expense_mutations() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.guard_settlement_insert() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.guard_settlement_mutations() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.guard_settlement_delete() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.verify_expense_participants_sum_for_expense(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.verify_expense_participants_sum() FROM PUBLIC;
 
 -- =============================================================================
--- 6. ROW LEVEL SECURITY (RLS) POLICIES
+-- 6. TABLE / COLUMN PRIVILEGES & ROW LEVEL SECURITY (RLS) POLICIES
 -- =============================================================================
 
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
@@ -920,21 +1089,38 @@ ALTER TABLE public.expenses ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.expense_participants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.settlements ENABLE ROW LEVEL SECURITY;
 
+-- Zero privileges for unauthenticated anonymous callers across all domain tables
+REVOKE ALL ON TABLE
+  public.profiles,
+  public.trips,
+  public.trip_stops,
+  public.trip_legs,
+  public.trip_members,
+  public.expenses,
+  public.expense_participants,
+  public.settlements
+FROM anon;
+
+-- profiles: users may only read their own row and update full_name / avatar_url.
+-- Signup provisioning and email updates are handled exclusively by auth.users triggers.
+REVOKE INSERT, UPDATE, DELETE ON TABLE public.profiles FROM authenticated;
+GRANT SELECT ON TABLE public.profiles TO authenticated;
+GRANT UPDATE (full_name, avatar_url) ON TABLE public.profiles TO authenticated;
+
+-- settlements: clients may SELECT, INSERT, and only UPDATE status/payment confirmation
+-- fields on pending settlements; DELETE is completely revoked.
+REVOKE UPDATE, DELETE ON TABLE public.settlements FROM authenticated;
+GRANT SELECT, INSERT ON TABLE public.settlements TO authenticated;
+GRANT UPDATE (status, payment_method, payment_reference) ON TABLE public.settlements TO authenticated;
+
 -- 6.1 profiles
-CREATE POLICY profiles_select_self_or_cotraveler
+-- Self-only visibility avoids exposing private profile email addresses to co-travelers;
+-- shared member displays use trip_members.display_name and trip_members.avatar_url.
+CREATE POLICY profiles_select_self
   ON public.profiles
   FOR SELECT
   TO authenticated
-  USING (
-    id = auth.uid()
-    OR public.shares_trip_with(id)
-  );
-
-CREATE POLICY profiles_insert_self
-  ON public.profiles
-  FOR INSERT
-  TO authenticated
-  WITH CHECK (id = auth.uid());
+  USING (id = auth.uid());
 
 CREATE POLICY profiles_update_self
   ON public.profiles
@@ -985,14 +1171,9 @@ CREATE POLICY trip_members_select_authorized
     OR user_id = auth.uid()
     OR (
       membership_status = 'invited'
+      AND user_id IS NULL
       AND invited_email IS NOT NULL
-      AND EXISTS (
-        SELECT 1
-        FROM public.profiles p
-        WHERE p.id = auth.uid()
-          AND p.email IS NOT NULL
-          AND lower(p.email) = lower(trip_members.invited_email)
-      )
+      AND public.is_authenticated_email(invited_email)
     )
   );
 
@@ -1206,6 +1387,7 @@ CREATE POLICY settlements_insert_authorized
   WITH CHECK (
     public.is_active_trip_member(trip_id)
     AND recorded_by = auth.uid()
+    AND status IN ('pending', 'settled')
     AND (
       public.is_trip_admin_or_owner(trip_id)
       OR from_member_id = public.current_trip_member_id(trip_id)
@@ -1213,12 +1395,13 @@ CREATE POLICY settlements_insert_authorized
     )
   );
 
-CREATE POLICY settlements_update_authorized
+CREATE POLICY settlements_update_pending_authorized
   ON public.settlements
   FOR UPDATE
   TO authenticated
   USING (
-    public.is_active_trip_member(trip_id)
+    status = 'pending'
+    AND public.is_active_trip_member(trip_id)
     AND (
       public.is_trip_admin_or_owner(trip_id)
       OR recorded_by = auth.uid()
@@ -1227,7 +1410,8 @@ CREATE POLICY settlements_update_authorized
     )
   )
   WITH CHECK (
-    public.is_active_trip_member(trip_id)
+    status IN ('settled', 'cancelled')
+    AND public.is_active_trip_member(trip_id)
     AND (
       public.is_trip_admin_or_owner(trip_id)
       OR recorded_by = auth.uid()
@@ -1236,11 +1420,7 @@ CREATE POLICY settlements_update_authorized
     )
   );
 
-CREATE POLICY settlements_delete_owner_only
-  ON public.settlements
-  FOR DELETE
-  TO authenticated
-  USING (public.is_trip_owner(trip_id));
+-- No DELETE policy on public.settlements: financial history is immutable.
 
 -- =============================================================================
 -- 7. ATOMIC RPC FUNCTIONS (PostgREST Single-Transaction Entry Points)
@@ -1411,7 +1591,8 @@ BEGIN
 END;
 $$;
 
--- 7.3 Securely claim a pending trip invitation matching the caller's profile email.
+-- 7.3 Securely claim a pending trip invitation matching the caller's authoritative
+-- auth.users.email address.
 CREATE OR REPLACE FUNCTION public.accept_trip_invite(p_trip_id uuid)
 RETURNS uuid
 LANGUAGE plpgsql
@@ -1423,39 +1604,48 @@ DECLARE
   v_user_email text;
   v_member_id uuid;
   v_existing_member_id uuid;
+  v_existing_status public.membership_status;
 BEGIN
   v_user_id := auth.uid();
   IF v_user_id IS NULL THEN
     RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
   END IF;
 
-  SELECT COALESCE(p.email, u.email)
+  SELECT u.email
     INTO v_user_email
   FROM auth.users u
-  LEFT JOIN public.profiles p ON p.id = u.id
   WHERE u.id = v_user_id;
 
-  -- If user already has an active or invited row bound directly to user_id
-  SELECT tm.id INTO v_existing_member_id
+  -- Check if user already has a membership row bound directly to user_id
+  SELECT tm.id, tm.membership_status
+    INTO v_existing_member_id, v_existing_status
   FROM public.trip_members tm
   WHERE tm.trip_id = p_trip_id
     AND tm.user_id = v_user_id
   LIMIT 1;
 
   IF v_existing_member_id IS NOT NULL THEN
+    IF v_existing_status = 'active' THEN
+      RETURN v_existing_member_id;
+    ELSIF v_existing_status = 'removed' THEN
+      RAISE EXCEPTION 'Membership for trip % has been removed and cannot be reactivated via invite', p_trip_id
+        USING ERRCODE = '42501';
+    END IF;
+
     UPDATE public.trip_members
     SET
       membership_status = 'active',
-      joined_at = COALESCE(joined_at, now())
+      joined_at = COALESCE(joined_at, now()),
+      invited_email = NULL
     WHERE id = v_existing_member_id
       AND membership_status = 'invited'
     RETURNING id INTO v_member_id;
 
-    RETURN COALESCE(v_member_id, v_existing_member_id);
+    RETURN v_member_id;
   END IF;
 
-  IF v_user_email IS NULL THEN
-    RAISE EXCEPTION 'User email not available to match invitation'
+  IF v_user_email IS NULL OR char_length(btrim(v_user_email)) = 0 THEN
+    RAISE EXCEPTION 'Authenticated user email is not available to match invitation'
       USING ERRCODE = '42501';
   END IF;
 
@@ -1463,12 +1653,13 @@ BEGIN
   SET
     user_id = v_user_id,
     membership_status = 'active',
-    joined_at = COALESCE(joined_at, now())
+    joined_at = COALESCE(joined_at, now()),
+    invited_email = NULL
   WHERE trip_id = p_trip_id
     AND membership_status = 'invited'
     AND user_id IS NULL
     AND invited_email IS NOT NULL
-    AND lower(invited_email) = lower(v_user_email)
+    AND lower(btrim(invited_email)) = lower(btrim(v_user_email))
   RETURNING id INTO v_member_id;
 
   IF NOT FOUND THEN

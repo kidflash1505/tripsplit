@@ -57,14 +57,14 @@ erDiagram
 ## 3. Table-by-Table Specification
 
 ### 3.1 `public.profiles`
-Stores public user identity linked 1:1 with Supabase Auth (`auth.users`). Automatically provisioned on user signup by trigger `on_auth_user_created` (`public.handle_new_user()`).
+Stores private/account-level user identity linked 1:1 with Supabase Auth (`auth.users`). Automatically provisioned on user signup by `on_auth_user_created` (`public.handle_new_user()`) and synced on email updates via `on_auth_user_email_updated`. Readable and updatable only by the owning user (`id = auth.uid()`), with client `UPDATE` restricted to `(full_name, avatar_url)`.
 
 | Column | Type | Constraints / Notes |
 | --- | --- | --- |
 | `id` | `uuid` | `PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE` |
-| `email` | `text` | Unique case-insensitively (`profiles_email_lower_uidx`) when non-null |
-| `full_name` | `text` | `NOT NULL`, non-blank check |
-| `avatar_url` | `text` | Nullable |
+| `email` | `text` | Unique case-insensitively (`profiles_email_lower_uidx`) when non-null; Auth-managed and read-only to clients |
+| `full_name` | `text` | `NOT NULL`, non-blank check (client-editable) |
+| `avatar_url` | `text` | Nullable (client-editable) |
 | `created_at`, `updated_at` | `timestamptz` | `NOT NULL DEFAULT now()` |
 
 ---
@@ -124,7 +124,7 @@ Normalized transport segments between stops (replaces the nested `RouteStop.tran
 | `from_stop_id`, `to_stop_id` | `uuid` | Composite FKs `(trip_id, from_stop_id)` and `(trip_id, to_stop_id)` -> `trip_stops(trip_id, id) ON DELETE CASCADE` |
 | `transport_mode` | `public.transport_mode` | `'flight' \| 'train' \| 'car' \| 'bus' \| 'ferry' \| 'walking'` |
 | `duration_minutes` | `integer` | Nullable, `>= 0` (replaces freeform `"4h 05m"` string) |
-| `distance_km` | `integer` | Nullable, `>= 0` (replaces freeform `"489 km"` string) |
+| `distance_km` | `numeric(8, 2)` | Nullable, `>= 0` (exact fixed-point decimal supporting fractional km, replacing `"489 km"`; all monetary columns remain `bigint` minor units) |
 | `estimated_cost_minor` | `bigint` | `NOT NULL DEFAULT 0 CHECK (estimated_cost_minor >= 0)` |
 | `carrier`, `booking_ref` | `text` | Nullable |
 | `notes` | `text` | `NOT NULL DEFAULT ''` |
@@ -138,14 +138,14 @@ Normalized transport segments between stops (replaces the nested `RouteStop.tran
 ---
 
 ### 3.5 `public.trip_members`
-Bridges `trips` and `profiles`, supports email invitations before user registration, and models partial-trip attendance.
+Bridges `trips` and `profiles`, supports email invitations before user registration, and models partial-trip attendance. Shared member UI cards render from `display_name` and `avatar_url` rather than reading other users' private `profiles` records.
 
 | Column | Type | Constraints / Notes |
 | --- | --- | --- |
 | `id` | `uuid` | `PRIMARY KEY DEFAULT gen_random_uuid()` |
 | `trip_id` | `uuid` | `NOT NULL REFERENCES public.trips(id) ON DELETE CASCADE` |
 | `user_id` | `uuid` | Nullable `REFERENCES public.profiles(id) ON DELETE SET NULL` |
-| `invited_email` | `text` | Nullable; used to match pending invitations on login |
+| `invited_email` | `text` | Nullable, non-blank when present; matched against `auth.users.email` on invite claim and cleared to `NULL` once accepted (also `NULL` for auto-inserted trip owners) |
 | `display_name` | `text` | `NOT NULL`, non-blank check (preserved even if `user_id` is nullified) |
 | `avatar_url` | `text` | Nullable |
 | `role` | `public.trip_member_role` | `'owner' \| 'admin' \| 'member'` |
@@ -157,9 +157,10 @@ Bridges `trips` and `profiles`, supports email invitations before user registrat
 
 **Key Constraints & Partial Unique Indexes**:
 - `trip_members_identity_chk`: Invited rows must specify `user_id` or `invited_email`; active/removed rows remain structurally valid if a non-owner later deletes their auth account (`ON DELETE SET NULL` on `user_id`).
+- `trip_members_invited_email_nonblank_chk`: Prevents blank/whitespace-only `invited_email` strings.
 - `trip_members_owner_active_chk`: An `'owner'` must always have `user_id IS NOT NULL` and `membership_status = 'active'`.
 - `trip_members_one_owner_per_trip_uidx`: Partial unique index ensuring at most one `'owner'` per trip.
-- `trip_members_trip_user_uidx` & `trip_members_trip_email_uidx`: Prevent duplicate user or duplicate email invites within the same trip.
+- `trip_members_trip_user_uidx` & `trip_members_trip_email_uidx` (`lower(btrim(invited_email))`): Prevent duplicate user or duplicate email invites within the same trip.
 - `ON DELETE SET NULL (join_stop_id)` / `ON DELETE SET NULL (leave_stop_id)`: PostgreSQL 15 column-scoped cascade preserves the member row if a stop is deleted.
 
 ---
@@ -209,22 +210,27 @@ Normalized split allocations for each expense (`1` row per participating member 
 ---
 
 ### 3.8 `public.settlements`
-Recorded peer-to-peer repayments between trip members.
+Recorded peer-to-peer repayments between trip members. Financial history is append-only once settled or cancelled.
 
 | Column | Type | Constraints / Notes |
 | --- | --- | --- |
 | `id` | `uuid` | `PRIMARY KEY DEFAULT gen_random_uuid()` |
-| `trip_id` | `uuid` | `NOT NULL` |
+| `trip_id` | `uuid` | `NOT NULL`, `UNIQUE (trip_id, id)` |
 | `from_member_id`, `to_member_id` | `uuid` | Composite FKs `(trip_id, *_member_id)` -> `trip_members(trip_id, id) ON DELETE NO ACTION`; `CHECK (from_member_id <> to_member_id)` |
 | `amount_minor` | `bigint` | `NOT NULL CHECK (amount_minor > 0)` |
 | `currency` | `char(3)` | Composite FK `(trip_id, currency)` -> `trips(id, currency) ON DELETE CASCADE` |
-| `status` | `public.settlement_status` | `'pending' \| 'settled' \| 'cancelled'` (default `'settled'`) |
+| `status` | `public.settlement_status` | `'pending' \| 'settled' \| 'cancelled'` (default `'settled'`; cannot be inserted as `'cancelled'`) |
 | `payment_method`, `payment_reference` | `text` | `NOT NULL DEFAULT ''` |
-| `settled_at` | `timestamptz` | Must be `NOT NULL` iff `status = 'settled'` |
+| `settled_at` | `timestamptz` | Server-stamped when `'settled'`; must be `NULL` when `'pending'` or `'cancelled'` |
 | `recorded_by` | `uuid` | `REFERENCES public.profiles(id) ON DELETE SET NULL` |
+| `reverses_settlement_id` | `uuid` | Optional composite FK `(trip_id, reverses_settlement_id)` -> `settlements(trip_id, id) ON DELETE NO ACTION`; at most one non-cancelled reversal per original settled record |
 | `created_at`, `updated_at` | `timestamptz` | `NOT NULL DEFAULT now()` |
 
-**Important Distinction**: Suggested minimum-transaction settlements (the simplified debt matrix) are **never stored** in `settlements`—they are computed dynamically in the domain layer from `expenses`, `expense_participants`, and `settlements (WHERE status = 'settled')`. When a user confirms a transfer in the UI, a `'settled'` row is inserted into `settlements`, reducing both members' open net balances automatically.
+**Lifecycle, Immutability & Reversals**:
+- **Valid state transitions**: Only `'pending' -> 'settled'` (stamps `settled_at = now()`) or `'pending' -> 'cancelled'` (`settled_at = NULL`, metadata unchanged) are allowed.
+- **Immutable once finalized**: `'settled'` and `'cancelled'` rows cannot be edited or deleted by any user (including the trip owner). Financial fields (`amount_minor`, `currency`, `from_member_id`, `to_member_id`, `recorded_by`, `reverses_settlement_id`) are always immutable after creation.
+- **Audited corrections**: To correct an erroneous `'settled'` entry, record a reversing settlement (`reverses_settlement_id = original.id`, swapped `from_member_id` / `to_member_id`, matching `amount_minor` and `currency`) and optionally insert a new corrected settlement.
+- **Suggested vs recorded**: Suggested minimum-cash-flow transfers are **never stored**—they are computed dynamically from `expenses`, `expense_participants`, and `settlements (WHERE status = 'settled')`.
 
 ---
 
@@ -278,17 +284,18 @@ Because $\sum_m \text{paidMinor}(m) = \sum_m \text{shareMinor}(m)$ (guaranteed b
 
 ## 6. Row Level Security (RLS) Model
 
-All 8 tables have RLS enabled and define policies exclusively `TO authenticated` (anonymous callers receive zero rows and cannot mutate any data).
+All 8 tables have RLS enabled, revoke all privileges from `anon`, and define policies exclusively `TO authenticated`. Column-level grants further restrict client updates on `profiles` and `settlements`.
 
 ### 6.1 Permission Matrix
 
 | Resource / Action | Owner (`role='owner'`) | Admin (`role='admin'`) | Member (`role='member'`) | Invited (`status='invited'`) | Non-Member |
 | --- | --- | --- | --- | --- | --- |
-| **View `profiles`** | Self + co-travelers | Self + co-travelers | Self + co-travelers | Self only | Self only |
+| **View `profiles`** | Self only | Self only | Self only | Self only | Self only |
+| **Update `profiles`** | Self only (`full_name`, `avatar_url`) | Self only (`full_name`, `avatar_url`) | Self only (`full_name`, `avatar_url`) | Self only (`full_name`, `avatar_url`) | Self only (`full_name`, `avatar_url`) |
 | **View `trips`** | Yes | Yes | Yes | Yes (metadata to preview invite) | No |
 | **Create `trips`** | Yes (`owner_id = auth.uid()`) | Yes (becomes owner of new trip) | Yes (becomes owner of new trip) | Yes (becomes owner of new trip) | Yes (becomes owner of new trip) |
 | **Update `trips`** | Yes (not `owner_id`) | Yes (not `owner_id`) | No | No | No |
-| **Delete `trips`** | **Yes** | No | No | No | No |
+| **Delete `trips`** | **Yes** (blocked if settled settlements exist) | No | No | No | No |
 | **Invite / Add `trip_members`** | Yes (`admin` or `member`) | Yes (`member` only) | No | No | No |
 | **Edit `trip_members`** | Yes (anyone except demoting self) | Yes (`member` rows or own dates; cannot change roles) | No (only `accept_trip_invite` RPC for self) | Accept own invite via `accept_trip_invite()` | No |
 | **Remove `trip_members`** | Yes (anyone except self) | Yes (`member` rows only) | No | No | No |
@@ -297,14 +304,20 @@ All 8 tables have RLS enabled and define policies exclusively `TO authenticated`
 | **Create `expenses` (+ splits)** | Yes | Yes | Yes (`created_by = auth.uid()`) | No | No |
 | **Edit / Delete `expenses` (+ splits)** | Any in trip | Any in trip | Only if `created_by = auth.uid()` or `paid_by_member_id` is self | No | No |
 | **View `settlements`** | Yes | Yes | Yes | No | No |
-| **Record / Update `settlements`** | Any in trip | Any in trip | Only if `recorded_by = auth.uid()` or self is `from_member_id` / `to_member_id` | No | No |
-| **Delete `settlements`** | **Yes** | No | No | No | No |
+| **Record `settlements`** | Any in trip | Any in trip | Only if `recorded_by = auth.uid()` and self is `from_member_id` or `to_member_id` | No | No |
+| **Update `settlements`** | `pending -> settled \| cancelled` only | `pending -> settled \| cancelled` only | `pending -> settled \| cancelled` only if involved / `recorded_by` | No | No |
+| **Delete `settlements`** | **No** (immutable ledger) | **No** | **No** | **No** | **No** |
 
 ### 6.2 Key Security Mechanisms
-- **Recursion-free RLS helpers**: `is_active_trip_member`, `is_invited_to_trip`, `is_trip_admin_or_owner`, `is_trip_owner`, `current_trip_member_id`, `shares_trip_with`, and `can_manage_expense` are `SECURITY DEFINER` with `SET search_path = public, pg_temp` and `GRANT EXECUTE TO authenticated`.
+- **Authoritative `auth.users.email` Invitation Matching**: `is_invited_to_trip(uuid)`, `is_authenticated_email(text)`, and `accept_trip_invite(uuid)` match pending invitations (`user_id IS NULL`) strictly against `auth.users.email`, never `public.profiles.email`.
+- **Profile Privacy & Column-Level Privileges**: Co-travelers cannot read other users' `profiles` rows (`profiles_select_self` restricts `SELECT` to `id = auth.uid()`); shared member cards render from `trip_members.display_name` and `trip_members.avatar_url`. Direct client `INSERT`/`DELETE` on `profiles` is revoked, `UPDATE` is granted only on `(full_name, avatar_url)`, and `guard_profile_mutations()` rejects any client change to `id` or `email`. Signup provisioning (`on_auth_user_created`) and Auth email changes (`on_auth_user_email_updated`) keep `profiles` synced from `auth.users`.
+- **Recursion-free RLS helpers**: `is_active_trip_member`, `is_invited_to_trip`, `is_authenticated_email`, `is_trip_admin_or_owner`, `is_trip_owner`, `current_trip_member_id`, and `can_manage_expense` are `SECURITY DEFINER` with `SET search_path = public, pg_temp` and `GRANT EXECUTE TO authenticated`.
 - **`INSERT ... RETURNING *` on `trips`**: The `trips` `SELECT` policy explicitly includes `owner_id = auth.uid()`, so `INSERT INTO trips ... RETURNING *` succeeds immediately in the same statement before the `AFTER INSERT` trigger inserts the owner's `trip_members` row.
-- **Trigger-enforced column immutability**: Even where RLS permits `UPDATE`, `guard_*_mutations()` triggers block authenticated callers from changing `trips.owner_id`, changing `trip_members.role` unless `is_trip_owner()`, demoting the owner, rebinding an already-set `user_id`, or altering `created_by` / `recorded_by` / `from_member_id` / `to_member_id` / `trip_id`.
-- **Safe invite acceptance**: `accept_trip_invite(p_trip_id)` (`SECURITY DEFINER`) validates `auth.uid()` and case-insensitive email equality against `profiles`/`auth.users` before setting `user_id = auth.uid()` and `membership_status = 'active'`.
+- **Unconditional Settlement Immutability & Reversal Guards**: `guard_settlement_insert()`, `guard_settlement_mutations()`, and `guard_settlement_delete()`, paired with `REVOKE DELETE` and column-scoped `GRANT UPDATE (status, payment_method, payment_reference)`, ensure `'settled'` and `'cancelled'` rows cannot be edited or deleted even by the trip owner, `'pending'` rows can only transition to `'settled'` (server-stamped `settled_at = now()`) or `'cancelled'` (`settled_at = NULL`, metadata frozen), and settled mistakes are corrected strictly via a reversing settlement (`reverses_settlement_id`).
+- **Remaining Operational Considerations**:
+  1. Enable **email confirmation** in Supabase Auth settings so a user cannot sign up with an unverified address and claim another person's pending invite.
+  2. Active trip members can view `trip_members.invited_email` while an invitation is `'invited'`; once claimed via `accept_trip_invite()`, `invited_email` is cleared to `NULL`.
+  3. Because `guard_settlement_delete()` blocks deleting `'settled'` records unconditionally, trips with settled history cannot be hard-deleted (`DELETE FROM trips` will be rejected by the settlement immutability trigger); completed trips should be archived with `status = 'completed'`.
 
 ---
 
@@ -320,9 +333,9 @@ All 8 tables have RLS enabled and define policies exclusively `TO authenticated`
 
 Inspecting [`src/types/trip.ts`](../src/types/trip.ts) and [`src/components/modals/AddExpenseModal.tsx`](../src/components/modals/AddExpenseModal.tsx) reveals the following concrete model changes needed when integrating Supabase (do **not** apply yet during this DB-only phase):
 
-1. **Add `Profile` interface**:
-   - Represent `public.profiles` (`id`, `email`, `fullName`, `avatarUrl`, `createdAt`, `updatedAt`).
-2. **Use `*_minor: number` (or integer helper) instead of floating-point dollar numbers**:
+1. **Add `Profile` interface (current user only)**:
+   - Represent `public.profiles` (`id`, `email`, `fullName`, `avatarUrl`, `createdAt`, `updatedAt`) for the signed-in user's own account settings (`fullName` and `avatarUrl` editable; `email` read-only from Auth). Shared trip member UI displays should read `TripMember.displayName` and `TripMember.avatarUrl` rather than querying co-travelers' `profiles` rows.
+2. **Use `*_minor: number` integer fields instead of floating-point dollar numbers**:
    - `Trip.totalBudget` -> `totalBudgetMinor` (`total_budget_minor`), `TripLeg.estimatedCostMinor`, `Expense.amountMinor`, `ExpenseParticipant.shareMinor`, `Settlement.amountMinor`.
 3. **Remove stored derived fields from DB row interfaces (move to a computed view-model layer)**:
    - Remove `totalSpent` from persisted `Trip`.
@@ -331,16 +344,16 @@ Inspecting [`src/types/trip.ts`](../src/types/trip.ts) and [`src/components/moda
 4. **Update `Trip` & `TripMember` identity / permission fields**:
    - Add `ownerId: string` and `coverImageUrl?: string` on `Trip`; keep `currency` as 3-letter ISO code.
    - Expand `TripMember.role` from `'admin' | 'member'` to `'owner' | 'admin' | 'member'`.
-   - Add `userId: string | null`, `invitedEmail: string | null`, `displayName: string`, `membershipStatus: 'invited' | 'active' | 'removed'`, `joinedAt: string | null`, and make `joinDate` / `leaveDate` nullable (`string | null`) on `TripMember`.
+   - Add `userId: string | null`, `invitedEmail: string | null`, `displayName: string`, `avatarUrl: string | null`, `membershipStatus: 'invited' | 'active' | 'removed'`, `joinedAt: string | null`, and make `joinDate` / `leaveDate` nullable (`string | null`) on `TripMember`.
 5. **Split `RouteStop` and `TripLeg` into distinct entities**:
    - Rename/map `RouteStop` -> `TripStop` (`stopOrder`, `tripId`, `createdBy`, `createdAt`, `updatedAt`), removing embedded `transportToNext`.
-   - Create `TripLeg` (`id`, `tripId`, `fromStopId`, `toStopId`, `transportMode`, `durationMinutes: number | null`, `distanceKm: number | null`, `estimatedCostMinor: number`, `carrier: string | null`, `bookingRef: string | null`, `notes: string`). Note numeric `durationMinutes` & `distanceKm` replace freeform strings `"4h 05m"` and `"489 km"`.
+   - Create `TripLeg` (`id`, `tripId`, `fromStopId`, `toStopId`, `transportMode`, `durationMinutes: number | null`, `distanceKm: number | null`, `estimatedCostMinor: number`, `carrier: string | null`, `bookingRef: string | null`, `notes: string`). Numeric `durationMinutes` and decimal-capable `distanceKm` (`numeric(8, 2)`) replace freeform strings `"4h 05m"` and `"489 km"`.
 6. **Align `Expense` & fix the `'stay'` category bug**:
    - Add `stopId: string | null`, `currency: string`, `createdBy: string | null`, `createdAt`, `updatedAt` to `Expense`; rename `splits` view field / table type to `ExpenseParticipant` (`id`, `tripId`, `expenseId`, `memberId`, `shareMinor`).
    - **Bug to fix later in [`AddExpenseModal.tsx`](../src/components/modals/AddExpenseModal.tsx#L148)**: the `<Select>` option currently uses `{ value: 'stay', label: '🏨 Lodging & Stay' }`, which does not match `expense_category` enum (`'lodging'`) and would fail DB insertion.
 7. **Separate `Settlement` (DB record) from `SuggestedSettlement` (computed UI view)**:
-   - `Settlement` record: `id`, `tripId`, `fromMemberId`, `toMemberId`, `amountMinor`, `currency`, `status: 'pending' | 'settled' | 'cancelled'`, `paymentMethod`, `paymentReference`, `settledAt`, `recordedBy`.
-   - Keep a separate client-computed `SuggestedSettlement` type (`fromMemberId`, `toMemberId`, `amountMinor`, `currency`) generated by the minimum-cash-flow algorithm from open net balances.
+   - `Settlement` record: `id`, `tripId`, `fromMemberId`, `toMemberId`, `amountMinor`, `currency`, `status: 'pending' | 'settled' | 'cancelled'`, `paymentMethod`, `paymentReference`, `settledAt`, `recordedBy`, `reversesSettlementId: string | null`.
+   - Keep a separate client-computed `SuggestedSettlement` type (`fromMemberId`, `toMemberId`, `amountMinor`, `currency`) generated by the minimum-cash-flow algorithm from open net balances (netting settled entries and any settled reversal entries).
 
 ---
 
@@ -382,20 +395,28 @@ WHERE n.nspname = 'public'
 GROUP BY t.typname
 ORDER BY t.typname;
 
--- 3. Verify all RLS policies are registered
+-- 3. Verify all RLS policies (including zero DELETE policies on settlements)
 SELECT tablename, policyname, cmd, roles
 FROM pg_policies
 WHERE schemaname = 'public'
 ORDER BY tablename, cmd, policyname;
 
--- 4. Verify constraint triggers (deferred sum checks) and lifecycle triggers
+-- 4. Verify column-level privileges on profiles and settlements for authenticated
+SELECT table_name, column_name, privilege_type
+FROM information_schema.column_privileges
+WHERE grantee = 'authenticated'
+  AND table_schema = 'public'
+  AND table_name IN ('profiles', 'settlements')
+ORDER BY table_name, privilege_type, column_name;
+
+-- 5. Verify constraint triggers (deferred sum checks) and immutability/lifecycle triggers
 SELECT tgname, tgrelid::regclass AS table_name, tgdeferrable, tginitdeferred
 FROM pg_trigger
 WHERE NOT tgisinternal
   AND tgrelid::regclass::text LIKE 'public.%'
 ORDER BY table_name, tgname;
 
--- 5. Verify Realtime publication membership and REPLICA IDENTITY FULL ('f')
+-- 6. Verify Realtime publication membership and REPLICA IDENTITY FULL ('f')
 SELECT
   c.relname AS table_name,
   c.relreplident AS replica_identity,
