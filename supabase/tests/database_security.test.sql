@@ -13,7 +13,7 @@ BEGIN;
 
 SET LOCAL search_path = public, extensions, pg_temp;
 
-SELECT plan(70);
+SELECT plan(79);
 
 -- =============================================================================
 -- 0. SYNTHETIC FIXTURE IDS (Stored in transaction-local GUCs)
@@ -184,8 +184,10 @@ SELECT ok(
 SELECT ok(
   NOT has_function_privilege('authenticated', 'public.validate_active_expense_payer(uuid, uuid)', 'EXECUTE')
   AND NOT has_function_privilege('authenticated', 'public.validate_expense_member_eligibility(uuid, uuid, date, uuid)', 'EXECUTE')
-  AND NOT has_function_privilege('authenticated', 'public.verify_expense_participants_sum_for_expense(uuid)', 'EXECUTE'),
-  'authenticated cannot directly execute internal validation helper functions'
+  AND NOT has_function_privilege('authenticated', 'public.verify_expense_participants_sum_for_expense(uuid)', 'EXECUTE')
+  AND NOT has_function_privilege('authenticated', 'public.preserve_member_attendance_on_stop_delete()', 'EXECUTE')
+  AND NOT has_function_privilege('anon', 'public.preserve_member_attendance_on_stop_delete()', 'EXECUTE'),
+  'authenticated and anon cannot directly execute internal validation or trigger functions'
 );
 
 SELECT ok(
@@ -1523,6 +1525,209 @@ $$;
 
 SELECT is(current_setting('tripsplit.tmp_co_exp_cnt')::int, 2, 'active trip member can view Trip A expenses');
 SELECT is(current_setting('tripsplit.tmp_co_set_cnt')::int, 3, 'active trip member can view Trip A settlements');
+
+-- =============================================================================
+-- 8. STOP DELETION PRESERVES ATTENDANCE BOUNDARIES & HISTORICAL SNAPSHOTS
+-- =============================================================================
+
+-- Record a historical expense attached to Stop 2 for stop-bounded members before deleting Stop 2
+SELECT lives_ok(
+  $sql$
+    DO $$
+    DECLARE
+      v_owner uuid := current_setting('tripsplit.owner_uid')::uuid;
+      v_hist_exp uuid;
+    BEGIN
+      PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+      PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+      PERFORM set_config('request.jwt.claims', json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
+      SET LOCAL ROLE authenticated;
+
+      v_hist_exp := public.create_expense_with_participants(
+        current_setting('tripsplit.trip_a_id')::uuid,
+        'Zurich Pre-Delete Historical Expense',
+        1000,
+        'food'::public.expense_category,
+        current_setting('tripsplit.mem_owner_id')::uuid,
+        '2026-06-17'::date,
+        'exact'::public.split_type,
+        jsonb_build_array(
+          jsonb_build_object('member_id', current_setting('tripsplit.mem_owner_id')::uuid, 'share_minor', 400),
+          jsonb_build_object('member_id', current_setting('tripsplit.mem_stop_joiner_id')::uuid, 'share_minor', 300),
+          jsonb_build_object('member_id', current_setting('tripsplit.mem_stop_leaver_id')::uuid, 'share_minor', 300)
+        ),
+        current_setting('tripsplit.stop_a2_id')::uuid,
+        'Attached to Stop 2 before Stop 2 deletion',
+        NULL
+      );
+
+      RESET ROLE;
+      PERFORM set_config('tripsplit.exp_stop2_hist_id', v_hist_exp::text, true);
+    END;
+    $$;
+  $sql$,
+  'record historical expense at Stop 2 for stop-bounded members before stop deletion'
+);
+
+-- Delete Stop 2 (arrival 2026-06-15, departure 2026-06-19) as trip owner
+SELECT lives_ok(
+  $sql$
+    DO $$
+    DECLARE v_owner uuid := current_setting('tripsplit.owner_uid')::uuid;
+    BEGIN
+      PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+      PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+      PERFORM set_config('request.jwt.claims', json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
+      SET LOCAL ROLE authenticated;
+
+      DELETE FROM public.trip_stops
+      WHERE id = current_setting('tripsplit.stop_a2_id')::uuid;
+
+      RESET ROLE;
+    END;
+    $$;
+  $sql$,
+  'deleting Stop 2 preserves effective member dates and clears stop references via FK cascade'
+);
+
+SELECT ok(
+  (
+    SELECT join_stop_id IS NULL AND join_date = '2026-06-15'::date
+    FROM public.trip_members
+    WHERE id = current_setting('tripsplit.mem_stop_joiner_id')::uuid
+  ),
+  'deleting join boundary stop clears join_stop_id and preserves arrival_date as join_date'
+);
+
+SELECT ok(
+  (
+    SELECT join_stop_id IS NULL AND join_date = '2026-06-18'::date
+    FROM public.trip_members
+    WHERE id = current_setting('tripsplit.mem_late_joiner_id')::uuid
+  ),
+  'deleting join boundary stop retains stricter existing join_date via GREATEST()'
+);
+
+SELECT ok(
+  (
+    SELECT leave_stop_id IS NULL AND leave_date = '2026-06-19'::date
+    FROM public.trip_members
+    WHERE id = current_setting('tripsplit.mem_stop_leaver_id')::uuid
+  ),
+  'deleting leave boundary stop clears leave_stop_id and preserves departure_date as leave_date'
+);
+
+SELECT ok(
+  (
+    SELECT e.stop_id IS NULL
+      AND (SELECT share_minor FROM public.expense_participants WHERE expense_id = e.id AND member_id = current_setting('tripsplit.mem_stop_joiner_id')::uuid) = 300
+      AND (SELECT share_minor FROM public.expense_participants WHERE expense_id = e.id AND member_id = current_setting('tripsplit.mem_stop_leaver_id')::uuid) = 300
+      AND (SELECT share_minor FROM public.expense_participants WHERE expense_id = e.id AND member_id = current_setting('tripsplit.mem_owner_id')::uuid) = 400
+    FROM public.expenses e
+    WHERE e.id = current_setting('tripsplit.exp_stop2_hist_id')::uuid
+  ),
+  'deleting boundary stop sets historical expense stop_id to NULL while leaving historical shares unchanged'
+);
+
+-- New expense before preserved join_date (2026-06-14 < 2026-06-15) is rejected
+SELECT throws_ok(
+  $sql$
+    DO $$
+    DECLARE v_owner uuid := current_setting('tripsplit.owner_uid')::uuid;
+    BEGIN
+      PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+      PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+      PERFORM set_config('request.jwt.claims', json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
+      SET LOCAL ROLE authenticated;
+
+      PERFORM public.create_expense_with_participants(
+        current_setting('tripsplit.trip_a_id')::uuid,
+        'Post-Delete Early Expense Blocked',
+        1000,
+        'food'::public.expense_category,
+        current_setting('tripsplit.mem_owner_id')::uuid,
+        '2026-06-14'::date,
+        'equal'::public.split_type,
+        jsonb_build_array(
+          jsonb_build_object('member_id', current_setting('tripsplit.mem_owner_id')::uuid, 'share_minor', 500),
+          jsonb_build_object('member_id', current_setting('tripsplit.mem_stop_joiner_id')::uuid, 'share_minor', 500)
+        ),
+        current_setting('tripsplit.stop_a1_id')::uuid
+      );
+    END;
+    $$;
+  $sql$,
+  '23514',
+  NULL,
+  'new expense before preserved join_date after stop deletion is rejected'
+);
+
+-- New expense after preserved leave_date (2026-06-20 > 2026-06-19) is rejected
+SELECT throws_ok(
+  $sql$
+    DO $$
+    DECLARE v_owner uuid := current_setting('tripsplit.owner_uid')::uuid;
+    BEGIN
+      PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+      PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+      PERFORM set_config('request.jwt.claims', json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
+      SET LOCAL ROLE authenticated;
+
+      PERFORM public.create_expense_with_participants(
+        current_setting('tripsplit.trip_a_id')::uuid,
+        'Post-Delete Late Expense Blocked',
+        1000,
+        'food'::public.expense_category,
+        current_setting('tripsplit.mem_owner_id')::uuid,
+        '2026-06-20'::date,
+        'equal'::public.split_type,
+        jsonb_build_array(
+          jsonb_build_object('member_id', current_setting('tripsplit.mem_owner_id')::uuid, 'share_minor', 500),
+          jsonb_build_object('member_id', current_setting('tripsplit.mem_stop_leaver_id')::uuid, 'share_minor', 500)
+        ),
+        current_setting('tripsplit.stop_a3_id')::uuid
+      );
+    END;
+    $$;
+  $sql$,
+  '23514',
+  NULL,
+  'new expense after preserved leave_date after stop deletion is rejected'
+);
+
+-- New expense inside preserved boundary window (2026-06-16) succeeds
+SELECT lives_ok(
+  $sql$
+    DO $$
+    DECLARE v_owner uuid := current_setting('tripsplit.owner_uid')::uuid;
+    BEGIN
+      PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+      PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+      PERFORM set_config('request.jwt.claims', json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
+      SET LOCAL ROLE authenticated;
+
+      PERFORM public.create_expense_with_participants(
+        current_setting('tripsplit.trip_a_id')::uuid,
+        'Post-Delete Inside Window Expense',
+        1000,
+        'food'::public.expense_category,
+        current_setting('tripsplit.mem_owner_id')::uuid,
+        '2026-06-16'::date,
+        'equal'::public.split_type,
+        jsonb_build_array(
+          jsonb_build_object('member_id', current_setting('tripsplit.mem_owner_id')::uuid, 'share_minor', 334),
+          jsonb_build_object('member_id', current_setting('tripsplit.mem_stop_joiner_id')::uuid, 'share_minor', 333),
+          jsonb_build_object('member_id', current_setting('tripsplit.mem_stop_leaver_id')::uuid, 'share_minor', 333)
+        ),
+        NULL
+      );
+
+      RESET ROLE;
+    END;
+    $$;
+  $sql$,
+  'new expense inside preserved attendance window succeeds after stop deletion'
+);
 
 SELECT * FROM finish();
 

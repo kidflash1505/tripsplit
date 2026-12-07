@@ -161,7 +161,7 @@ Bridges `trips` and `profiles`, supports email invitations before user registrat
 - `trip_members_owner_active_chk`: An `'owner'` must always have `user_id IS NOT NULL` and `membership_status = 'active'`.
 - `trip_members_one_owner_per_trip_uidx`: Partial unique index ensuring at most one `'owner'` per trip.
 - `trip_members_trip_user_uidx` & `trip_members_trip_email_uidx` (`lower(btrim(invited_email))`): Prevent duplicate user or duplicate email invites within the same trip.
-- `ON DELETE SET NULL (join_stop_id)` / `ON DELETE SET NULL (leave_stop_id)`: PostgreSQL 15 column-scoped cascade preserves the member row if a stop is deleted.
+- `ON DELETE SET NULL (join_stop_id)` / `ON DELETE SET NULL (leave_stop_id)`: PostgreSQL 15 column-scoped cascade clears deleted stop references while preserving the member row, and `trip_stops_preserve_member_attendance_on_delete` (`BEFORE DELETE` on `trip_stops`) preserves effective `join_date` / `leave_date` attendance bounds beforehand (see Section 4.3).
 
 ---
 
@@ -264,6 +264,12 @@ Recorded peer-to-peer repayments between trip members. Financial history is appe
    - **Expense Date/Stop Edits (`expenses_validate_participants_attendance`)**:
      - A `DEFERRABLE INITIALLY IMMEDIATE` constraint trigger (`AFTER UPDATE OF expense_date, stop_id`) immediately re-validates all linked `expense_participants` if `expense_date` or `stop_id` changes via direct `UPDATE`. Inside `update_expense_with_participants()`, the constraint is deferred while old participants are replaced in the same transaction and immediately restored via `SET CONSTRAINTS ... IMMEDIATE`.
      - Editing unrelated columns (such as `notes`, `title`, or `receipt_url`) does not re-trigger attendance rejection against historical snapshots, and FK `ON DELETE SET NULL (stop_id)` stop deletions (`pg_trigger_depth() > 1`) preserve historical expense splits cleanly.
+   - **Stop Deletion Boundary Preservation (`trip_stops_preserve_member_attendance_on_delete`)**:
+     - Deleting a `trip_stops` row triggers `ON DELETE SET NULL (join_stop_id)` / `ON DELETE SET NULL (leave_stop_id)` on `trip_members`. Without intervention, members relying solely on stop-based attendance bounds would lose those bounds.
+     - A `SECURITY DEFINER` `BEFORE DELETE ON public.trip_stops` trigger (`preserve_member_attendance_on_stop_delete()`, `SET search_path = public, pg_temp`) materializes effective date bounds immediately before the stop references are nullified:
+       - `join_date = GREATEST(COALESCE(join_date, OLD.arrival_date), OLD.arrival_date)` when `join_stop_id = OLD.id`,
+       - `leave_date = LEAST(COALESCE(leave_date, OLD.departure_date), OLD.departure_date)` when `leave_stop_id = OLD.id`.
+     - Historical `expense_participants` rows remain untouched, existing `ON DELETE SET NULL` foreign keys remain intact, and future expense/participant validations continue enforcing the preserved `join_date` / `leave_date` window.
 
 ---
 
@@ -319,7 +325,7 @@ All 8 tables enable RLS, explicitly `REVOKE ALL` privileges from `PUBLIC`, `anon
 | **`public.expense_participants`** | None (`REVOKE ALL`) | None (`REVOKE ALL`) | `SELECT, INSERT, UPDATE, DELETE` (no `TRUNCATE`, `REFERENCES`, `TRIGGER`) | Preserved |
 | **`public.settlements`** | None (`REVOKE ALL`) | None (`REVOKE ALL`) | `SELECT, INSERT`; `UPDATE (status, payment_method, payment_reference)` only; no `DELETE`, `TRUNCATE`, `REFERENCES`, `TRIGGER` | Preserved |
 | **7 RLS helper functions + 3 client RPCs** | Revoked (`FROM PUBLIC, anon`) | Revoked (`FROM PUBLIC, anon`) | `EXECUTE` explicitly granted | Preserved |
-| **18 trigger & internal validation functions** | Revoked (`FROM PUBLIC, anon, authenticated`) | Revoked (`FROM PUBLIC, anon, authenticated`) | Revoked (`FROM PUBLIC, anon, authenticated`) | Preserved (triggers & `SECURITY DEFINER` callers execute cleanly) |
+| **19 trigger & internal validation functions** | Revoked (`FROM PUBLIC, anon, authenticated`) | Revoked (`FROM PUBLIC, anon, authenticated`) | Revoked (`FROM PUBLIC, anon, authenticated`) | Preserved (triggers & `SECURITY DEFINER` callers execute cleanly) |
 
 ### 6.2 RLS Role Permission Matrix
 
@@ -498,7 +504,7 @@ ORDER BY c.relname;
 ```
 
 ### 9.3 Running Automated pgTAP Database Security Tests
-The migration security and financial integrity test suite lives at [`supabase/tests/database_security.test.sql`](../supabase/tests/database_security.test.sql) (70 pgTAP assertions running inside a clean `BEGIN ... ROLLBACK` transaction):
+The migration security and financial integrity test suite lives at [`supabase/tests/database_security.test.sql`](../supabase/tests/database_security.test.sql) (79 pgTAP assertions running inside a clean `BEGIN ... ROLLBACK` transaction):
 
 ```bash
 supabase db reset

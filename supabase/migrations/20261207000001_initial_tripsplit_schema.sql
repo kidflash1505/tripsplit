@@ -1382,6 +1382,38 @@ CREATE TRIGGER expense_participants_validate_attendance
   BEFORE INSERT OR UPDATE ON public.expense_participants
   FOR EACH ROW EXECUTE FUNCTION public.guard_expense_participant_attendance();
 
+-- Preserve effective date attendance boundaries before ON DELETE SET NULL clears
+-- join_stop_id / leave_stop_id when a trip_stop is deleted.
+CREATE OR REPLACE FUNCTION public.preserve_member_attendance_on_stop_delete()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  UPDATE public.trip_members tm
+  SET
+    join_date = CASE
+      WHEN tm.join_stop_id = OLD.id
+        THEN GREATEST(COALESCE(tm.join_date, OLD.arrival_date), OLD.arrival_date)
+      ELSE tm.join_date
+    END,
+    leave_date = CASE
+      WHEN tm.leave_stop_id = OLD.id
+        THEN LEAST(COALESCE(tm.leave_date, OLD.departure_date), OLD.departure_date)
+      ELSE tm.leave_date
+    END
+  WHERE tm.trip_id = OLD.trip_id
+    AND (tm.join_stop_id = OLD.id OR tm.leave_stop_id = OLD.id);
+
+  RETURN OLD;
+END;
+$$;
+
+CREATE TRIGGER trip_stops_preserve_member_attendance_on_delete
+  BEFORE DELETE ON public.trip_stops
+  FOR EACH ROW EXECUTE FUNCTION public.preserve_member_attendance_on_stop_delete();
+
 REVOKE ALL ON FUNCTION public.set_updated_at() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.handle_new_user() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.handle_auth_user_email_updated() FROM PUBLIC, anon, authenticated;
@@ -1400,6 +1432,7 @@ REVOKE ALL ON FUNCTION public.validate_expense_member_eligibility(uuid, uuid, da
 REVOKE ALL ON FUNCTION public.guard_expense_payer_and_stop() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.validate_expense_participants_on_expense_change() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.guard_expense_participant_attendance() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.preserve_member_attendance_on_stop_delete() FROM PUBLIC, anon, authenticated;
 
 -- =============================================================================
 -- 6. TABLE / COLUMN PRIVILEGES & ROW LEVEL SECURITY (RLS) POLICIES
