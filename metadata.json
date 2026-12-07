@@ -1,0 +1,6 @@
+{
+  "name": "TripSplit - Collaborative Group Trip & Expense Planner",
+  "description": "Collaborative group trip planner with multi-stop routes, transport modes, shared expense splits, live balances, and settlement.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
