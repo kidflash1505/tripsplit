@@ -160,7 +160,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
           onChange={(e) => setPaidBy(e.target.value)}
           options={members.map((m) => ({
             value: m.id,
-            label: `${m.name} ${m.isMidTripJoiner ? '(Mid-trip)' : ''} ${m.isEarlyLeaver ? '(Early leaver)' : ''}`,
+            label: `${m.displayName} ${m.isMidTripJoiner ? '(Mid-trip)' : ''} ${m.isEarlyLeaver ? '(Early leaver)' : ''}`,
           }))}
         />
 
@@ -217,7 +217,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                       onChange={() => toggleParticipant(member.id)}
                       className="rounded text-[#11145A] focus:ring-[#11145A] w-4 h-4"
                     />
-                    <span>{member.name}</span>
+                    <span>{member.displayName}</span>
                     {member.isMidTripJoiner && (
                       <span className="text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">
                         Mid-trip

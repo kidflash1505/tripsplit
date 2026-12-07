@@ -37,17 +37,14 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
     const isEarly = membershipType === 'early';
 
     onInvite({
-      name: name.trim(),
-      email: email.trim(),
+      displayName: name.trim(),
+      invitedEmail: email.trim(),
       role,
-      avatar: `https://images.unsplash.com/photo-${1534528741775 + Math.floor(Math.random() * 1000)}?w=150&auto=format&fit=crop&q=80`,
+      avatarUrl: null,
       isMidTripJoiner: isMid,
       isEarlyLeaver: isEarly,
-      joinStopId: isMid ? selectedJoinStop : undefined,
-      leaveStopId: isEarly ? selectedLeaveStop : undefined,
-      paidTotal: 0,
-      shareTotal: 0,
-      netBalance: 0,
+      joinStopId: isMid ? selectedJoinStop || null : null,
+      leaveStopId: isEarly ? selectedLeaveStop || null : null,
     });
 
     setName('');

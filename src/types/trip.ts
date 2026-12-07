@@ -1,3 +1,21 @@
+export type TripStatus = 'planning' | 'ongoing' | 'completed';
+export type TripMemberRole = 'owner' | 'admin' | 'member';
+export type MembershipStatus = 'invited' | 'active' | 'removed';
+
+export interface Profile {
+  id: string;
+  email: string | null;
+  fullName: string;
+  avatarUrl: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UpdateProfileInput {
+  fullName: string;
+  avatarUrl: string | null;
+}
+
 export type TransportMode = 'flight' | 'train' | 'car' | 'bus' | 'ferry' | 'walking';
 
 export interface RouteStop {
@@ -20,19 +38,22 @@ export interface RouteStop {
 
 export interface TripMember {
   id: string;
-  name: string;
-  email: string;
-  avatar: string;
-  role: 'admin' | 'member';
-  joinDate: string;
-  leaveDate: string;
+  tripId: string;
+  userId: string | null;
+  invitedEmail: string | null;
+  displayName: string;
+  avatarUrl: string | null;
+  role: TripMemberRole;
+  membershipStatus: MembershipStatus;
+  joinDate: string | null;
+  leaveDate: string | null;
+  joinStopId: string | null;
+  leaveStopId: string | null;
+  joinedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
   isMidTripJoiner: boolean;
   isEarlyLeaver: boolean;
-  joinStopId?: string;
-  leaveStopId?: string;
-  paidTotal: number;
-  shareTotal: number;
-  netBalance: number; // positive = receives back, negative = owes
 }
 
 export type ExpenseCategory = 'lodging' | 'transport' | 'food' | 'activities' | 'shopping' | 'other';
@@ -53,7 +74,7 @@ export interface Expense {
   paidByMemberId: string;
   date: string;
   splitType: SplitType;
-  splits: ExpenseSplit[]; // each participating member's share
+  splits: ExpenseSplit[];
   notes?: string;
   receiptUrl?: string;
 }
@@ -69,24 +90,36 @@ export interface SettlementTransaction {
 
 export interface Trip {
   id: string;
+  ownerId: string;
   title: string;
   destination: string;
   description: string;
-  coverImage?: string;
+  coverImageUrl: string | null;
   emoji: string;
   startDate: string;
   endDate: string;
   currency: string;
-  status: 'planning' | 'ongoing' | 'completed';
-  totalBudget: number;
-  totalSpent: number;
+  status: TripStatus;
+  totalBudgetMinor: number;
+  createdAt: string;
+  updatedAt: string;
   members: TripMember[];
-  stops: RouteStop[];
-  expenses: Expense[];
-  settlementPlan: SettlementTransaction[];
+  currentUserMembershipStatus: MembershipStatus | null;
+  currentUserRole: TripMemberRole | null;
 }
 
-export type NavigationPage = 
+export interface CreateTripInput {
+  title: string;
+  destination: string;
+  description: string;
+  emoji: string;
+  startDate: string;
+  endDate: string;
+  currency: string;
+  totalBudgetMinor: number;
+}
+
+export type NavigationPage =
   | 'dashboard'
   | 'my-trips'
   | 'trip-overview'

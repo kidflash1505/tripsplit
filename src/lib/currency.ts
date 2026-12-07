@@ -1,0 +1,205 @@
+const CURRENCY_MINOR_UNIT_DIGITS: Record<string, number> = {
+  USD: 2,
+  EUR: 2,
+  GBP: 2,
+  INR: 2,
+  CAD: 2,
+  AUD: 2,
+  CHF: 2,
+  SGD: 2,
+  JPY: 0,
+  KRW: 0,
+  VND: 0,
+  BHD: 3,
+  KWD: 3,
+  OMR: 3,
+};
+
+export function normalizeCurrencyCode(currency: string): string {
+  const normalized = currency.trim().toUpperCase();
+  return /^[A-Z]{3}$/.test(normalized) ? normalized : 'USD';
+}
+
+export function getCurrencyMinorUnitDigits(currency: string): number {
+  const code = normalizeCurrencyCode(currency);
+  if (Object.prototype.hasOwnProperty.call(CURRENCY_MINOR_UNIT_DIGITS, code)) {
+    return CURRENCY_MINOR_UNIT_DIGITS[code];
+  }
+
+  try {
+    const resolved = new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: code,
+    }).resolvedOptions();
+    return resolved.maximumFractionDigits ?? 2;
+  } catch {
+    return 2;
+  }
+}
+
+export function toSafeIntegerMinor(value: number | string | null | undefined): number {
+  if (value === null || value === undefined || value === '') {
+    return 0;
+  }
+
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!/^-?\d+$/.test(trimmed)) {
+      return 0;
+    }
+    const parsed = Number(trimmed);
+    return Number.isSafeInteger(parsed) ? parsed : 0;
+  }
+
+  if (!Number.isFinite(value)) {
+    return 0;
+  }
+
+  const truncated = Math.trunc(value);
+  return Number.isSafeInteger(truncated) ? truncated : 0;
+}
+
+export function parseMajorInputToMinorUnits(
+  rawInput: string,
+  currency: string,
+): { minorUnits: number | null; error: string | null } {
+  const trimmed = rawInput.trim();
+  const code = normalizeCurrencyCode(currency);
+  const digits = getCurrencyMinorUnitDigits(code);
+
+  if (trimmed === '') {
+    return { minorUnits: 0, error: null };
+  }
+
+  if (trimmed.startsWith('-')) {
+    return { minorUnits: null, error: 'Budget cannot be negative.' };
+  }
+
+  if (digits === 0) {
+    if (!/^\d+$/.test(trimmed)) {
+      return {
+        minorUnits: null,
+        error: `${code} does not use decimal subunits. Enter a whole number (for example, 350000).`,
+      };
+    }
+
+    const minorBigInt = BigInt(trimmed);
+    if (minorBigInt > BigInt(Number.MAX_SAFE_INTEGER)) {
+      return { minorUnits: null, error: 'Budget amount is too large.' };
+    }
+
+    return { minorUnits: Number(minorBigInt), error: null };
+  }
+
+  if (!/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    return {
+      minorUnits: null,
+      error: `Enter a valid non-negative amount in ${code} (up to ${digits} decimal places).`,
+    };
+  }
+
+  const [wholePart, fracPart = ''] = trimmed.split('.');
+  if (fracPart.length > digits) {
+    return {
+      minorUnits: null,
+      error: `${code} supports at most ${digits} decimal places.`,
+    };
+  }
+
+  const paddedFrac = fracPart.padEnd(digits, '0');
+  const minorBigInt = BigInt(`${wholePart}${paddedFrac}`);
+  if (minorBigInt > BigInt(Number.MAX_SAFE_INTEGER)) {
+    return { minorUnits: null, error: 'Budget amount is too large.' };
+  }
+
+  return { minorUnits: Number(minorBigInt), error: null };
+}
+
+function getCurrencyAffixes(
+  currency: string,
+  digits: number,
+): { prefix: string; suffix: string } {
+  const code = normalizeCurrencyCode(currency);
+
+  try {
+    const parts = new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: code,
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    }).formatToParts(0);
+
+    const integerIndex = parts.findIndex((part) => part.type === 'integer');
+    if (integerIndex === -1) {
+      return { prefix: `${code} `, suffix: '' };
+    }
+
+    const prefix = parts
+      .slice(0, integerIndex)
+      .filter((part) => part.type !== 'minusSign' && part.type !== 'plusSign')
+      .map((part) => part.value)
+      .join('');
+
+    let lastNumericIndex = integerIndex;
+    for (let i = integerIndex + 1; i < parts.length; i += 1) {
+      const { type } = parts[i];
+      if (type === 'decimal' || type === 'fraction' || type === 'integer') {
+        lastNumericIndex = i;
+      }
+    }
+
+    const suffix = parts
+      .slice(lastNumericIndex + 1)
+      .map((part) => part.value)
+      .join('');
+
+    return { prefix, suffix };
+  } catch {
+    return { prefix: `${code} `, suffix: '' };
+  }
+}
+
+export function formatMinorUnits(
+  amountMinor: number,
+  currency: string,
+  options?: { showSign?: boolean },
+): string {
+  const code = normalizeCurrencyCode(currency);
+  const digits = getCurrencyMinorUnitDigits(code);
+  const safeMinor = toSafeIntegerMinor(amountMinor);
+
+  const isNegative = safeMinor < 0;
+  const isPositive = safeMinor > 0;
+  const sign = isNegative ? '-' : options?.showSign && isPositive ? '+' : '';
+
+  const absMinor = BigInt(safeMinor < 0 ? -safeMinor : safeMinor);
+  const divisor = 10n ** BigInt(digits);
+  const whole = absMinor / divisor;
+  const frac = absMinor % divisor;
+
+  const formattedWhole = new Intl.NumberFormat('en-US').format(whole);
+  const formattedDigits =
+    digits > 0 ? `${formattedWhole}.${frac.toString().padStart(digits, '0')}` : formattedWhole;
+
+  const { prefix, suffix } = getCurrencyAffixes(code, digits);
+  return `${sign}${prefix}${formattedDigits}${suffix}`;
+}
+
+export function getCurrencyStep(currency: string): string {
+  const digits = getCurrencyMinorUnitDigits(currency);
+  if (digits === 0) {
+    return '1';
+  }
+  return `0.${'0'.repeat(digits - 1)}1`;
+}
+
+export function getCurrencyPlaceholder(currency: string): string {
+  const digits = getCurrencyMinorUnitDigits(currency);
+  if (digits === 0) {
+    return 'e.g. 350000';
+  }
+  if (digits === 3) {
+    return 'e.g. 1200.000';
+  }
+  return 'e.g. 3500.00';
+}

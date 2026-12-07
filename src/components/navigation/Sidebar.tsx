@@ -10,20 +10,25 @@ import {
   Plus,
   Plane,
   LogOut,
+  UserCog,
 } from 'lucide-react';
 import { Button } from '../ui/Button';
+import { Avatar } from '../ui/Avatar';
+import { formatMinorUnits } from '../../lib/currency';
 import { NavigationPage, Trip } from '../../types/trip';
 
 export interface SidebarProps {
   currentPage: NavigationPage;
   onNavigate: (page: NavigationPage) => void;
-  activeTrip: Trip;
+  activeTrip: Trip | null;
   trips: Trip[];
+  isTripsLoading?: boolean;
   onSelectTrip: (tripId: string) => void;
   onOpenCreateTrip: () => void;
-  userDisplayName?: string;
-  userEmail?: string;
-  userInitials?: string;
+  userDisplayName: string;
+  userEmail: string;
+  userAvatarUrl?: string | null;
+  onOpenEditProfile?: () => void;
   onSignOut?: () => void;
   isSigningOut?: boolean;
 }
@@ -33,11 +38,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onNavigate,
   activeTrip,
   trips,
+  isTripsLoading = false,
   onSelectTrip,
   onOpenCreateTrip,
-  userDisplayName = 'Alex Rivera',
-  userEmail = 'alex@example.com',
-  userInitials = 'AR',
+  userDisplayName,
+  userEmail,
+  userAvatarUrl,
+  onOpenEditProfile,
   onSignOut,
   isSigningOut = false,
 }) => {
@@ -77,6 +84,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             Current Trip
           </span>
           <button
+            type="button"
             onClick={onOpenCreateTrip}
             className="text-[11px] font-semibold text-[#11145A] hover:text-[#F28C28] flex items-center gap-0.5"
             title="Create new trip"
@@ -86,25 +94,48 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         </div>
 
-        <select
-          value={activeTrip.id}
-          onChange={(e) => onSelectTrip(e.target.value)}
-          aria-label="Current trip selector"
-          className="w-full bg-white text-xs font-semibold text-[#11145A] rounded-xl py-2 px-2.5 border border-[#BCDDFC] shadow-xs focus:outline-none focus:ring-1 focus:ring-[#11145A]"
-        >
-          {trips.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.emoji} {t.title}
-            </option>
-          ))}
-        </select>
-        <div className="mt-2 flex items-center justify-between text-[11px] text-[#172B4D]/70">
-          <span>{activeTrip.stops.length} Stops</span>
-          <span className="text-[#172B4D]/40">·</span>
-          <span>{activeTrip.members.length} Travelers</span>
-          <span className="text-[#172B4D]/40">·</span>
-          <span className="font-mono text-[#11145A] font-medium">${activeTrip.totalSpent}</span>
-        </div>
+        {isTripsLoading && trips.length === 0 ? (
+          <div className="space-y-2 animate-pulse">
+            <div className="h-9 bg-white/80 rounded-xl border border-[#BCDDFC]/60" />
+            <div className="h-3 bg-[#BCDDFC]/50 rounded w-3/4" />
+          </div>
+        ) : activeTrip ? (
+          <>
+            <select
+              value={activeTrip.id}
+              onChange={(e) => onSelectTrip(e.target.value)}
+              aria-label="Current trip selector"
+              className="w-full bg-white text-xs font-semibold text-[#11145A] rounded-xl py-2 px-2.5 border border-[#BCDDFC] shadow-xs focus:outline-none focus:ring-1 focus:ring-[#11145A]"
+            >
+              {trips.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.emoji} {t.title}
+                </option>
+              ))}
+            </select>
+            <div className="mt-2 flex items-center justify-between text-[11px] text-[#172B4D]/70 gap-1">
+              <span>
+                {activeTrip.members.length}{' '}
+                {activeTrip.members.length === 1 ? 'Traveler' : 'Travelers'}
+              </span>
+              <span className="text-[#172B4D]/40">·</span>
+              <span className="font-mono text-[#11145A] font-medium truncate">
+                {formatMinorUnits(activeTrip.totalBudgetMinor, activeTrip.currency)} budget
+              </span>
+            </div>
+          </>
+        ) : (
+          <div className="text-xs text-[#172B4D]/70 space-y-2">
+            <p className="font-medium">No trips created yet.</p>
+            <button
+              type="button"
+              onClick={onOpenCreateTrip}
+              className="w-full py-2 px-3 rounded-xl bg-white border border-[#BCDDFC] text-[#11145A] font-semibold hover:bg-[#F7FBFF] transition-colors text-center"
+            >
+              + Create First Trip
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Main Navigation Links */}
@@ -116,6 +147,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           const isActive = currentPage === item.id;
           return (
             <button
+              type="button"
               key={item.id}
               onClick={() => onNavigate(item.id)}
               className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all text-left ${
@@ -136,28 +168,45 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Bottom User Profile & Sign Out Section */}
       <div className="p-4 border-t border-[#E8F5FF] bg-[#F7FBFF]/80 space-y-3">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-full bg-[#11145A] text-white flex items-center justify-center font-bold text-xs ring-2 ring-[#BCDDFC] shrink-0">
-            {userInitials}
-          </div>
+          <Avatar
+            name={userDisplayName}
+            avatarUrl={userAvatarUrl}
+            size="md"
+            className="ring-2 ring-[#BCDDFC]"
+          />
           <div className="flex-1 min-w-0">
             <p className="text-xs font-bold text-[#11145A] truncate">{userDisplayName}</p>
-            <p className="text-[11px] text-[#172B4D]/60 truncate">{userEmail}</p>
+            <p className="text-[11px] text-[#172B4D]/60 truncate">{userEmail || 'Verified account'}</p>
           </div>
         </div>
 
-        {onSignOut && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={onSignOut}
-            isLoading={isSigningOut}
-            leftIcon={<LogOut className="w-3.5 h-3.5" />}
-            className="w-full"
-          >
-            Sign Out
-          </Button>
-        )}
+        <div className="flex items-center gap-2">
+          {onOpenEditProfile && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={onOpenEditProfile}
+              leftIcon={<UserCog className="w-3.5 h-3.5" />}
+              className="flex-1"
+            >
+              Profile
+            </Button>
+          )}
+          {onSignOut && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onSignOut}
+              isLoading={isSigningOut}
+              leftIcon={<LogOut className="w-3.5 h-3.5" />}
+              className="flex-1"
+            >
+              Sign Out
+            </Button>
+          )}
+        </div>
       </div>
     </aside>
   );

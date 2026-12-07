@@ -29,7 +29,7 @@ export const SettleModal: React.FC<SettleModalProps> = ({
   const [notes, setNotes] = useState('');
   const [isDone, setIsDone] = useState(false);
 
-  const getMemberName = (id: string) => members.find((m) => m.id === id)?.name || id;
+  const getMemberName = (id: string) => members.find((m) => m.id === id)?.displayName || id;
 
   const currentTx = transactions.find((t) => t.id === selectedTxId);
 
