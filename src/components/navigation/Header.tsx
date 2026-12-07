@@ -1,5 +1,5 @@
 import React from 'react';
-import { Plus, Receipt, Sparkles } from 'lucide-react';
+import { LogOut, Plus, Receipt, Sparkles } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { NavigationPage, Trip } from '../../types/trip';
 
@@ -8,6 +8,8 @@ export interface HeaderProps {
   activeTrip: Trip;
   onOpenCreateTrip: () => void;
   onOpenAddExpense: () => void;
+  onSignOut?: () => void;
+  isSigningOut?: boolean;
 }
 
 const pageTitles: Record<NavigationPage, string> = {
@@ -25,6 +27,8 @@ export const Header: React.FC<HeaderProps> = ({
   activeTrip,
   onOpenCreateTrip,
   onOpenAddExpense,
+  onSignOut,
+  isSigningOut = false,
 }) => {
   return (
     <header className="hidden md:flex items-center justify-between gap-4 px-6 py-4 bg-white/80 backdrop-blur-md border-b border-[#BCDDFC]/60 sticky top-0 z-20">
@@ -70,6 +74,20 @@ export const Header: React.FC<HeaderProps> = ({
         >
           Add Expense
         </Button>
+
+        {onSignOut && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={onSignOut}
+            isLoading={isSigningOut}
+            leftIcon={<LogOut className="w-3.5 h-3.5" />}
+            title="Sign out of TripSplit"
+          >
+            Sign Out
+          </Button>
+        )}
       </div>
     </header>
   );

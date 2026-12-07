@@ -11,7 +11,9 @@ import {
   Plane,
   Compass,
   PieChart,
+  LogOut,
 } from 'lucide-react';
+import { Button } from '../ui/Button';
 import { NavigationPage, Trip } from '../../types/trip';
 
 export interface MobileNavProps {
@@ -22,6 +24,11 @@ export interface MobileNavProps {
   onSelectTrip: (tripId: string) => void;
   onOpenCreateTrip: () => void;
   onOpenAddExpense: () => void;
+  userDisplayName?: string;
+  userEmail?: string;
+  userInitials?: string;
+  onSignOut?: () => void;
+  isSigningOut?: boolean;
 }
 
 export const MobileNav: React.FC<MobileNavProps> = ({
@@ -31,6 +38,11 @@ export const MobileNav: React.FC<MobileNavProps> = ({
   trips,
   onSelectTrip,
   onOpenCreateTrip,
+  userDisplayName = 'Alex Rivera',
+  userEmail = 'alex@example.com',
+  userInitials = 'AR',
+  onSignOut,
+  isSigningOut = false,
 }) => {
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -168,17 +180,34 @@ export const MobileNav: React.FC<MobileNavProps> = ({
               })}
             </nav>
 
-            {/* User footer */}
-            <div className="p-4 border-t border-[#E8F5FF] bg-[#F7FBFF]">
+            {/* User footer & Sign Out */}
+            <div className="p-4 border-t border-[#E8F5FF] bg-[#F7FBFF] space-y-3">
               <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-full bg-[#11145A] text-white flex items-center justify-center font-bold text-xs">
-                  AR
+                <div className="w-8 h-8 rounded-full bg-[#11145A] text-white flex items-center justify-center font-bold text-xs shrink-0">
+                  {userInitials}
                 </div>
                 <div className="min-w-0">
-                  <p className="text-xs font-bold text-[#11145A] truncate">Alex Rivera</p>
-                  <p className="text-[10px] text-[#172B4D]/60 truncate">alex@example.com</p>
+                  <p className="text-xs font-bold text-[#11145A] truncate">{userDisplayName}</p>
+                  <p className="text-[10px] text-[#172B4D]/60 truncate">{userEmail}</p>
                 </div>
               </div>
+
+              {onSignOut && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setDrawerOpen(false);
+                    onSignOut();
+                  }}
+                  isLoading={isSigningOut}
+                  leftIcon={<LogOut className="w-3.5 h-3.5" />}
+                  className="w-full"
+                >
+                  Sign Out
+                </Button>
+              )}
             </div>
           </div>
         </div>

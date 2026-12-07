@@ -9,7 +9,9 @@ import {
   PieChart,
   Plus,
   Plane,
+  LogOut,
 } from 'lucide-react';
+import { Button } from '../ui/Button';
 import { NavigationPage, Trip } from '../../types/trip';
 
 export interface SidebarProps {
@@ -19,6 +21,11 @@ export interface SidebarProps {
   trips: Trip[];
   onSelectTrip: (tripId: string) => void;
   onOpenCreateTrip: () => void;
+  userDisplayName?: string;
+  userEmail?: string;
+  userInitials?: string;
+  onSignOut?: () => void;
+  isSigningOut?: boolean;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -28,6 +35,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   trips,
   onSelectTrip,
   onOpenCreateTrip,
+  userDisplayName = 'Alex Rivera',
+  userEmail = 'alex@example.com',
+  userInitials = 'AR',
+  onSignOut,
+  isSigningOut = false,
 }) => {
   const navItems: { id: NavigationPage; label: string; icon: React.ReactNode }[] = [
     { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
@@ -121,17 +133,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
         })}
       </nav>
 
-      {/* Bottom User Profile Section */}
-      <div className="p-4 border-t border-[#E8F5FF] bg-[#F7FBFF]/80">
+      {/* Bottom User Profile & Sign Out Section */}
+      <div className="p-4 border-t border-[#E8F5FF] bg-[#F7FBFF]/80 space-y-3">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-full bg-[#11145A] text-white flex items-center justify-center font-bold text-xs ring-2 ring-[#BCDDFC]">
-            AR
+          <div className="w-9 h-9 rounded-full bg-[#11145A] text-white flex items-center justify-center font-bold text-xs ring-2 ring-[#BCDDFC] shrink-0">
+            {userInitials}
           </div>
           <div className="flex-1 min-w-0">
-            <p className="text-xs font-bold text-[#11145A] truncate">Alex Rivera</p>
-            <p className="text-[11px] text-[#172B4D]/60 truncate">alex@example.com</p>
+            <p className="text-xs font-bold text-[#11145A] truncate">{userDisplayName}</p>
+            <p className="text-[11px] text-[#172B4D]/60 truncate">{userEmail}</p>
           </div>
         </div>
+
+        {onSignOut && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onSignOut}
+            isLoading={isSigningOut}
+            leftIcon={<LogOut className="w-3.5 h-3.5" />}
+            className="w-full"
+          >
+            Sign Out
+          </Button>
+        )}
       </div>
     </aside>
   );
