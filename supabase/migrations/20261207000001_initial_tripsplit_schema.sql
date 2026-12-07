@@ -313,10 +313,13 @@ COMMENT ON TABLE public.expense_participants IS
 -- -----------------------------------------------------------------------------
 -- 2.8 settlements
 -- Recorded peer-to-peer debt repayments reducing net trip balances.
--- Once settled or cancelled, rows are immutable and cannot be deleted; mistakes
--- on settled records are corrected via a reversing entry referencing
--- reverses_settlement_id. Suggested settlement transfers are computed
--- dynamically rather than persisted.
+-- 'settled' records are unconditionally immutable and undeletable across all roles;
+-- 'pending' records are retired via cancellation (status = 'cancelled') rather than
+-- deletion; 'cancelled' rows are also immutable. Authenticated clients cannot delete
+-- any settlement row (directly or via parent trip ON DELETE CASCADE), so trips with
+-- any settlement history should be archived (status = 'completed') rather than deleted.
+-- Erroneous settled entries are corrected via a reversing entry referencing
+-- reverses_settlement_id. Suggested settlement transfers are computed dynamically.
 -- -----------------------------------------------------------------------------
 CREATE TABLE public.settlements (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -362,7 +365,7 @@ CREATE TABLE public.settlements (
 );
 
 COMMENT ON TABLE public.settlements IS
-  'Immutable financial ledger of peer-to-peer repayments and audited reversal entries.';
+  'Financial ledger of peer-to-peer repayments and audited reversal entries. Settled and cancelled rows are immutable; authenticated deletes (direct or via trip cascade) are blocked so trips with settlements should be archived.';
 
 -- =============================================================================
 -- 3. INDEXES
@@ -461,8 +464,11 @@ AS $$
     SELECT 1
     FROM auth.users u
     WHERE u.id = auth.uid()
+      AND u.email_confirmed_at IS NOT NULL
       AND u.email IS NOT NULL
+      AND char_length(btrim(u.email)) > 0
       AND p_email IS NOT NULL
+      AND char_length(btrim(p_email)) > 0
       AND lower(btrim(u.email)) = lower(btrim(p_email))
   );
 $$;
@@ -485,7 +491,10 @@ AS $$
         OR (
           tm.user_id IS NULL
           AND tm.invited_email IS NOT NULL
+          AND char_length(btrim(tm.invited_email)) > 0
+          AND u.email_confirmed_at IS NOT NULL
           AND u.email IS NOT NULL
+          AND char_length(btrim(u.email)) > 0
           AND lower(btrim(tm.invited_email)) = lower(btrim(u.email))
         )
       )
@@ -954,12 +963,12 @@ SET search_path = public, pg_temp
 AS $$
 BEGIN
   IF OLD.status = 'settled' THEN
-    RAISE EXCEPTION 'Settled financial records are immutable and cannot be deleted'
+    RAISE EXCEPTION 'Settled financial records are immutable and cannot be deleted (directly or via trip cascade deletion); record a reversing settlement to correct errors and archive completed trips instead of deleting them'
       USING ERRCODE = '42501';
   END IF;
 
   IF current_user IN ('authenticated', 'anon') THEN
-    RAISE EXCEPTION 'Deleting settlement records is not permitted; cancel pending settlements or create a reversal for settled records'
+    RAISE EXCEPTION 'Authenticated clients cannot delete settlement records with status "%" (directly or via trip cascade deletion); cancel pending settlements by updating status to "cancelled" and archive trips instead of hard-deleting them', OLD.status
       USING ERRCODE = '42501';
   END IF;
 
@@ -1155,6 +1164,9 @@ CREATE POLICY trips_update_admin_or_owner
   USING (public.is_trip_admin_or_owner(id))
   WITH CHECK (public.is_trip_admin_or_owner(id));
 
+-- Note: hard-deleting a trip via authenticated is blocked by guard_settlement_delete()
+-- if ANY settlement record ('pending', 'cancelled', or 'settled') exists for that trip.
+-- Archive trips with settlement history by setting status = 'completed'.
 CREATE POLICY trips_delete_owner_only
   ON public.trips
   FOR DELETE
@@ -1420,7 +1432,11 @@ CREATE POLICY settlements_update_pending_authorized
     )
   );
 
--- No DELETE policy on public.settlements: financial history is immutable.
+-- No DELETE policy on public.settlements and DELETE is revoked from authenticated.
+-- In addition, guard_settlement_delete() unconditionally blocks deleting 'settled'
+-- records across all roles and blocks authenticated/anon deletion of 'pending' or
+-- 'cancelled' records (including via parent trip cascade deletion). Cancel 'pending'
+-- settlements via status = 'cancelled' and archive trips with status = 'completed'.
 
 -- =============================================================================
 -- 7. ATOMIC RPC FUNCTIONS (PostgREST Single-Transaction Entry Points)
@@ -1591,8 +1607,8 @@ BEGIN
 END;
 $$;
 
--- 7.3 Securely claim a pending trip invitation matching the caller's authoritative
--- auth.users.email address.
+-- 7.3 Securely claim a pending trip invitation via direct user_id binding or a
+-- verified auth.users.email address (email_confirmed_at IS NOT NULL).
 CREATE OR REPLACE FUNCTION public.accept_trip_invite(p_trip_id uuid)
 RETURNS uuid
 LANGUAGE plpgsql
@@ -1602,6 +1618,7 @@ AS $$
 DECLARE
   v_user_id uuid;
   v_user_email text;
+  v_email_confirmed_at timestamptz;
   v_member_id uuid;
   v_existing_member_id uuid;
   v_existing_status public.membership_status;
@@ -1611,8 +1628,8 @@ BEGIN
     RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
   END IF;
 
-  SELECT u.email
-    INTO v_user_email
+  SELECT u.email, u.email_confirmed_at
+    INTO v_user_email, v_email_confirmed_at
   FROM auth.users u
   WHERE u.id = v_user_id;
 
@@ -1622,7 +1639,8 @@ BEGIN
   FROM public.trip_members tm
   WHERE tm.trip_id = p_trip_id
     AND tm.user_id = v_user_id
-  LIMIT 1;
+  LIMIT 1
+  FOR UPDATE;
 
   IF v_existing_member_id IS NOT NULL THEN
     IF v_existing_status = 'active' THEN
@@ -1641,11 +1659,21 @@ BEGIN
       AND membership_status = 'invited'
     RETURNING id INTO v_member_id;
 
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Pending direct invitation % could not be activated', v_existing_member_id
+        USING ERRCODE = '42501';
+    END IF;
+
     RETURN v_member_id;
   END IF;
 
   IF v_user_email IS NULL OR char_length(btrim(v_user_email)) = 0 THEN
     RAISE EXCEPTION 'Authenticated user email is not available to match invitation'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF v_email_confirmed_at IS NULL THEN
+    RAISE EXCEPTION 'Verified email address is required to accept an email-based trip invitation'
       USING ERRCODE = '42501';
   END IF;
 
@@ -1659,6 +1687,7 @@ BEGIN
     AND membership_status = 'invited'
     AND user_id IS NULL
     AND invited_email IS NOT NULL
+    AND char_length(btrim(invited_email)) > 0
     AND lower(btrim(invited_email)) = lower(btrim(v_user_email))
   RETURNING id INTO v_member_id;
 

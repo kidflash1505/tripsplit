@@ -145,7 +145,7 @@ Bridges `trips` and `profiles`, supports email invitations before user registrat
 | `id` | `uuid` | `PRIMARY KEY DEFAULT gen_random_uuid()` |
 | `trip_id` | `uuid` | `NOT NULL REFERENCES public.trips(id) ON DELETE CASCADE` |
 | `user_id` | `uuid` | Nullable `REFERENCES public.profiles(id) ON DELETE SET NULL` |
-| `invited_email` | `text` | Nullable, non-blank when present; matched against `auth.users.email` on invite claim and cleared to `NULL` once accepted (also `NULL` for auto-inserted trip owners) |
+| `invited_email` | `text` | Nullable, non-blank when present; matched strictly against verified `auth.users.email` (`email_confirmed_at IS NOT NULL`) for email-only invite preview/claim and cleared to `NULL` once accepted (also `NULL` for auto-inserted trip owners); direct `user_id` invites do not require email matching |
 | `display_name` | `text` | `NOT NULL`, non-blank check (preserved even if `user_id` is nullified) |
 | `avatar_url` | `text` | Nullable |
 | `role` | `public.trip_member_role` | `'owner' \| 'admin' \| 'member'` |
@@ -226,9 +226,14 @@ Recorded peer-to-peer repayments between trip members. Financial history is appe
 | `reverses_settlement_id` | `uuid` | Optional composite FK `(trip_id, reverses_settlement_id)` -> `settlements(trip_id, id) ON DELETE NO ACTION`; at most one non-cancelled reversal per original settled record |
 | `created_at`, `updated_at` | `timestamptz` | `NOT NULL DEFAULT now()` |
 
-**Lifecycle, Immutability & Reversals**:
+**Lifecycle, Cancellation vs. Deletion, Immutability & Reversals**:
 - **Valid state transitions**: Only `'pending' -> 'settled'` (stamps `settled_at = now()`) or `'pending' -> 'cancelled'` (`settled_at = NULL`, metadata unchanged) are allowed.
-- **Immutable once finalized**: `'settled'` and `'cancelled'` rows cannot be edited or deleted by any user (including the trip owner). Financial fields (`amount_minor`, `currency`, `from_member_id`, `to_member_id`, `recorded_by`, `reverses_settlement_id`) are always immutable after creation.
+- **Cancellation is NOT deletion**: Cancelling a pending repayment transitions its `status` from `'pending'` to `'cancelled'` via `UPDATE`, leaving the row permanently in the audit log as an immutable cancelled entry rather than deleting it.
+- **Deletion rules (`guard_settlement_delete()`)**:
+  - `'settled'` records are unconditionally undeletable across **all** database roles (including owners, admins, and privileged service/admin sessions).
+  - `'pending'` and `'cancelled'` records are also blocked from deletion for `authenticated` and `anon` clients (direct `DELETE` privilege is revoked, zero `DELETE` RLS policies exist, and the trigger rejects client deletions even when invoked indirectly).
+- **Immutable once finalized**: `'settled'` and `'cancelled'` rows cannot be edited by any user. Financial and audit fields (`amount_minor`, `currency`, `from_member_id`, `to_member_id`, `recorded_by`, `reverses_settlement_id`) are immutable after creation.
+- **Impact on Hard-Deleting Trips (Recommend Archiving)**: Because `settlements (trip_id, currency) REFERENCES trips (id, currency) ON DELETE CASCADE`, deleting a `trips` row cascades `DELETE` to child `settlements`. Therefore, **any** existing settlement record (`pending`, `cancelled`, or `settled`) prevents authenticated hard deletion of the parent trip. Applications should archive completed or retired trips (`UPDATE trips SET status = 'completed'`) rather than hard-deleting them, reserving trip hard deletion exclusively for unused drafts with zero settlement history.
 - **Audited corrections**: To correct an erroneous `'settled'` entry, record a reversing settlement (`reverses_settlement_id = original.id`, swapped `from_member_id` / `to_member_id`, matching `amount_minor` and `currency`) and optionally insert a new corrected settlement.
 - **Suggested vs recorded**: Suggested minimum-cash-flow transfers are **never stored**—they are computed dynamically from `expenses`, `expense_participants`, and `settlements (WHERE status = 'settled')`.
 
@@ -292,12 +297,12 @@ All 8 tables have RLS enabled, revoke all privileges from `anon`, and define pol
 | --- | --- | --- | --- | --- | --- |
 | **View `profiles`** | Self only | Self only | Self only | Self only | Self only |
 | **Update `profiles`** | Self only (`full_name`, `avatar_url`) | Self only (`full_name`, `avatar_url`) | Self only (`full_name`, `avatar_url`) | Self only (`full_name`, `avatar_url`) | Self only (`full_name`, `avatar_url`) |
-| **View `trips`** | Yes | Yes | Yes | Yes (metadata to preview invite) | No |
+| **View `trips`** | Yes | Yes | Yes | Yes (metadata to preview invite; email invites require verified `auth.users.email`; direct `user_id` invites preserved) | No |
 | **Create `trips`** | Yes (`owner_id = auth.uid()`) | Yes (becomes owner of new trip) | Yes (becomes owner of new trip) | Yes (becomes owner of new trip) | Yes (becomes owner of new trip) |
 | **Update `trips`** | Yes (not `owner_id`) | Yes (not `owner_id`) | No | No | No |
-| **Delete `trips`** | **Yes** (blocked if settled settlements exist) | No | No | No | No |
+| **Delete `trips`** | **Yes** (only when zero settlements exist; any `pending`, `cancelled`, or `settled` settlement blocks authenticated cascade delete — archive trips with `status = 'completed'` instead) | No | No | No | No |
 | **Invite / Add `trip_members`** | Yes (`admin` or `member`) | Yes (`member` only) | No | No | No |
-| **Edit `trip_members`** | Yes (anyone except demoting self) | Yes (`member` rows or own dates; cannot change roles) | No (only `accept_trip_invite` RPC for self) | Accept own invite via `accept_trip_invite()` | No |
+| **Edit `trip_members`** | Yes (anyone except demoting self) | Yes (`member` rows or own dates; cannot change roles) | No (only `accept_trip_invite` RPC for self) | Accept own invite via `accept_trip_invite()` (requires verified email for email-only invites; direct `user_id` invites supported; never reactivates `'removed'`) | No |
 | **Remove `trip_members`** | Yes (anyone except self) | Yes (`member` rows only) | No | No | No |
 | **Manage `trip_stops` & `trip_legs`** | Select + Write | Select + Write | Select only | No | No |
 | **View `expenses` & `expense_participants`** | Yes | Yes | Yes | No | No |
@@ -305,19 +310,20 @@ All 8 tables have RLS enabled, revoke all privileges from `anon`, and define pol
 | **Edit / Delete `expenses` (+ splits)** | Any in trip | Any in trip | Only if `created_by = auth.uid()` or `paid_by_member_id` is self | No | No |
 | **View `settlements`** | Yes | Yes | Yes | No | No |
 | **Record `settlements`** | Any in trip | Any in trip | Only if `recorded_by = auth.uid()` and self is `from_member_id` or `to_member_id` | No | No |
-| **Update `settlements`** | `pending -> settled \| cancelled` only | `pending -> settled \| cancelled` only | `pending -> settled \| cancelled` only if involved / `recorded_by` | No | No |
-| **Delete `settlements`** | **No** (immutable ledger) | **No** | **No** | **No** | **No** |
+| **Update `settlements`** | Cancel (`pending -> cancelled`) or confirm (`pending -> settled`) only; settled/cancelled rows immutable | Cancel (`pending -> cancelled`) or confirm (`pending -> settled`) only; settled/cancelled rows immutable | Cancel (`pending -> cancelled`) or confirm (`pending -> settled`) only if involved / `recorded_by` | No | No |
+| **Delete `settlements`** | **No** (all client deletes blocked, including `pending`/`cancelled`; `settled` unconditionally undeletable) | **No** | **No** | **No** | **No** |
 
 ### 6.2 Key Security Mechanisms
-- **Authoritative `auth.users.email` Invitation Matching**: `is_invited_to_trip(uuid)`, `is_authenticated_email(text)`, and `accept_trip_invite(uuid)` match pending invitations (`user_id IS NULL`) strictly against `auth.users.email`, never `public.profiles.email`.
+- **Authoritative & Verified `auth.users.email` Invitation Matching**: `is_authenticated_email(text)`, `is_invited_to_trip(uuid)`, and `accept_trip_invite(uuid)` match email-only invitations (`user_id IS NULL`) exclusively against `auth.users.email` **with `auth.users.email_confirmed_at IS NOT NULL`** (case-insensitive trimmed equality on non-blank strings), never `public.profiles.email`. Unverified users cannot preview invited trips/member rows (`trips_select_member_or_invited`, `trip_members_select_authorized`) or claim email-based invitations (`accept_trip_invite`). Direct `user_id`-assigned invitations (`tm.user_id = auth.uid()`) remain supported, and `'removed'` memberships can never be reactivated via `accept_trip_invite()`.
 - **Profile Privacy & Column-Level Privileges**: Co-travelers cannot read other users' `profiles` rows (`profiles_select_self` restricts `SELECT` to `id = auth.uid()`); shared member cards render from `trip_members.display_name` and `trip_members.avatar_url`. Direct client `INSERT`/`DELETE` on `profiles` is revoked, `UPDATE` is granted only on `(full_name, avatar_url)`, and `guard_profile_mutations()` rejects any client change to `id` or `email`. Signup provisioning (`on_auth_user_created`) and Auth email changes (`on_auth_user_email_updated`) keep `profiles` synced from `auth.users`.
-- **Recursion-free RLS helpers**: `is_active_trip_member`, `is_invited_to_trip`, `is_authenticated_email`, `is_trip_admin_or_owner`, `is_trip_owner`, `current_trip_member_id`, and `can_manage_expense` are `SECURITY DEFINER` with `SET search_path = public, pg_temp` and `GRANT EXECUTE TO authenticated`.
+- **Recursion-free RLS helpers**: `is_active_trip_member`, `is_invited_to_trip`, `is_authenticated_email`, `is_trip_admin_or_owner`, `is_trip_owner`, `current_trip_member_id`, and `can_manage_expense` are `SECURITY DEFINER` with `SET search_path = public, pg_temp`, `REVOKE ALL FROM PUBLIC`, and `GRANT EXECUTE TO authenticated`.
 - **`INSERT ... RETURNING *` on `trips`**: The `trips` `SELECT` policy explicitly includes `owner_id = auth.uid()`, so `INSERT INTO trips ... RETURNING *` succeeds immediately in the same statement before the `AFTER INSERT` trigger inserts the owner's `trip_members` row.
-- **Unconditional Settlement Immutability & Reversal Guards**: `guard_settlement_insert()`, `guard_settlement_mutations()`, and `guard_settlement_delete()`, paired with `REVOKE DELETE` and column-scoped `GRANT UPDATE (status, payment_method, payment_reference)`, ensure `'settled'` and `'cancelled'` rows cannot be edited or deleted even by the trip owner, `'pending'` rows can only transition to `'settled'` (server-stamped `settled_at = now()`) or `'cancelled'` (`settled_at = NULL`, metadata frozen), and settled mistakes are corrected strictly via a reversing settlement (`reverses_settlement_id`).
+- **Settlement Cancellation vs. Deletion & Unconditional Immutability Guards**: `guard_settlement_insert()`, `guard_settlement_mutations()`, and `guard_settlement_delete()`, paired with `REVOKE DELETE`, zero `DELETE` policies, and column-scoped `GRANT UPDATE (status, payment_method, payment_reference)`, enforce that `'settled'` and `'cancelled'` rows cannot be edited, `'pending'` rows can only transition to `'settled'` (server-stamped `settled_at = now()`) or be **cancelled** (`'cancelled'`, clearing `settled_at = NULL`, metadata frozen, audit trail preserved), and `'settled'` mistakes are corrected strictly via an auditable reversing settlement (`reverses_settlement_id`, limited to at most one non-cancelled reversal per settled entry by `settlements_reverses_settlement_uidx`).
 - **Remaining Operational Considerations**:
-  1. Enable **email confirmation** in Supabase Auth settings so a user cannot sign up with an unverified address and claim another person's pending invite.
-  2. Active trip members can view `trip_members.invited_email` while an invitation is `'invited'`; once claimed via `accept_trip_invite()`, `invited_email` is cleared to `NULL`.
-  3. Because `guard_settlement_delete()` blocks deleting `'settled'` records unconditionally, trips with settled history cannot be hard-deleted (`DELETE FROM trips` will be rejected by the settlement immutability trigger); completed trips should be archived with `status = 'completed'`.
+  1. **Database + Auth Email Verification Alignment**: Email verification (`auth.users.email_confirmed_at IS NOT NULL`) is now enforced directly inside database invitation helpers and `accept_trip_invite()`. Still ensure Supabase Auth is configured to require real email verification (never auto-confirming unverified signups) so legitimate invitees receive `email_confirmed_at` only after proving email ownership.
+  2. **Invited Email Visibility Inside Active Trips**: Active trip members can view `trip_members.invited_email` while an invitation is `'invited'`; once claimed via `accept_trip_invite()`, `invited_email` is cleared to `NULL`.
+  3. **Settlement Records Block Authenticated Hard Deletion of Parent Trips (Archive Instead)**: `guard_settlement_delete()` unconditionally blocks `'settled'` deletions for all roles **and** blocks `authenticated`/`anon` deletion of `'pending'` and `'cancelled'` settlement rows. Because deleting a parent `trips` row cascades to `settlements`, **any** existing settlement record (`pending`, `cancelled`, or `settled`) prevents authenticated hard deletion of that trip. Applications should archive completed or inactive trips by updating `trips.status = 'completed'` rather than hard-deleting them (reserving `DELETE FROM trips` strictly for unused draft trips with zero settlements; privileged backend roles can only delete non-settled rows, while `'settled'` records remain permanently undeletable).
+  4. **Re-inviting Previously Removed Members**: Because `accept_trip_invite()` locks and rejects reactivation if the user already has a `'removed'` `trip_members` row for the trip, owners/admins who intend to reinstate a removed member must explicitly update that member's existing `trip_members` row rather than creating a separate email-only invite.
 
 ---
 
