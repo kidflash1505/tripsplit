@@ -13,7 +13,7 @@ BEGIN;
 
 SET LOCAL search_path = public, extensions, pg_temp;
 
-SELECT plan(15);
+SELECT plan(16);
 
 -- 0. FIXTURES
 SELECT
@@ -364,6 +364,25 @@ SELECT lives_ok(
     $$;
   $sql$,
   'theme preference persists per user and stays isolated across users under RLS'
+);
+
+-- Test 16: Direct profile updates cannot persist incomplete theme JSON
+SELECT throws_ok(
+  $sql$
+    DO $
+    DECLARE v_uid uuid := current_setting('tripsplit.i_owner_uid')::uuid;
+    BEGIN
+      PERFORM set_config('request.jwt.claims', json_build_object('sub', v_uid, 'role', 'authenticated')::text, true);
+      SET LOCAL ROLE authenticated;
+      UPDATE public.profiles
+      SET theme_preference = '{"mode":"dark"}'::jsonb
+      WHERE id = v_uid;
+    END;
+    $;
+  $sql$,
+  '23514',
+  NULL,
+  'theme preference constraint rejects objects with a missing palette'
 );
 
 SELECT * FROM finish();

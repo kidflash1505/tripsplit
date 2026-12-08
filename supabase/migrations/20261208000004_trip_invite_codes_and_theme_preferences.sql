@@ -38,8 +38,14 @@ BEGIN
         theme_preference IS NULL
         OR (
           jsonb_typeof(theme_preference) = 'object'
-          AND (theme_preference ->> 'mode') IN ('light', 'dark', 'system')
-          AND (theme_preference ->> 'palette') IN ('forest', 'ocean', 'sunset', 'lavender', 'monochrome')
+          AND COALESCE(
+            (theme_preference ->> 'mode') IN ('light', 'dark', 'system'),
+            FALSE
+          )
+          AND COALESCE(
+            (theme_preference ->> 'palette') IN ('forest', 'ocean', 'sunset', 'lavender', 'monochrome'),
+            FALSE
+          )
         )
       );
   END IF;
@@ -266,6 +272,7 @@ SET search_path = public, pg_temp
 AS $$
 DECLARE
   v_user_id uuid;
+  v_attempt integer;
   v_raw_code text;
   v_code_hash text;
   v_code_prefix text;
