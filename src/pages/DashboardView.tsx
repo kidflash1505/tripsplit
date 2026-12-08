@@ -70,7 +70,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onAcceptInvite,
 }) => {
   const firstName = profileName.trim().split(/\s+/)[0] || 'Traveler';
-  const todayIso = formatLocalDateIso();
+  const todayIso = formatLocalDateIso(new Date());
 
   const ongoingCount = trips.filter((t) => t.status === 'ongoing').length;
   const planningCount = trips.filter((t) => t.status === 'planning').length;

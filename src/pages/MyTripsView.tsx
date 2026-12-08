@@ -52,7 +52,7 @@ export const MyTripsView: React.FC<MyTripsViewProps> = ({
 }) => {
   const [filter, setFilter] = useState<TripDiscoveryFilter>('all');
   const [search, setSearch] = useState('');
-  const todayIso = formatLocalDateIso();
+  const todayIso = formatLocalDateIso(new Date());
 
   const counts = useMemo(
     () => countTripsByDiscoveryFilter(trips, todayIso),

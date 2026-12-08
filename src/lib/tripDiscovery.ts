@@ -4,7 +4,7 @@ import type { ExpenseCategory, Trip } from '../types/trip.ts';
 
 export type TripDiscoveryFilter = 'all' | 'upcoming' | 'ongoing' | 'planning' | 'completed';
 
-export function isUpcomingTrip(trip: Pick<Trip, 'status' | 'startDate'>, todayIso: string = formatLocalDateIso()): boolean {
+export function isUpcomingTrip(trip: Pick<Trip, 'status' | 'startDate'>, todayIso: string = formatLocalDateIso(new Date())): boolean {
   return trip.status !== 'completed' && trip.startDate > todayIso;
 }
 
@@ -12,7 +12,7 @@ export function filterTrips(
   trips: ReadonlyArray<Trip>,
   filter: TripDiscoveryFilter,
   searchQuery: string,
-  todayIso: string = formatLocalDateIso(),
+  todayIso: string = formatLocalDateIso(new Date()),
 ): Trip[] {
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -42,7 +42,7 @@ export function filterTrips(
 
 export function countTripsByDiscoveryFilter(
   trips: ReadonlyArray<Trip>,
-  todayIso: string = formatLocalDateIso(),
+  todayIso: string = formatLocalDateIso(new Date()),
 ): Record<TripDiscoveryFilter, number> {
   let upcoming = 0;
   let ongoing = 0;
@@ -67,7 +67,7 @@ export function countTripsByDiscoveryFilter(
 
 export function getUpcomingTrips(
   trips: ReadonlyArray<Trip>,
-  todayIso: string = formatLocalDateIso(),
+  todayIso: string = formatLocalDateIso(new Date()),
 ): Trip[] {
   return trips
     .filter((trip) => isUpcomingTrip(trip, todayIso))
