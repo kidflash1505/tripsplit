@@ -100,6 +100,7 @@ function makeExpense(
       memberId: p.memberId,
       shareMinor: p.shareMinor,
       createdAt: '2026-12-11T10:00:00Z',
+      updatedAt: '2026-12-11T10:00:00Z',
     })),
     ...overrides,
   };
@@ -121,6 +122,7 @@ function makeStop(
     arrivalDate,
     departureDate,
     notes: '',
+    createdBy: 'user-m1',
     createdAt: '2026-12-01T00:00:00Z',
     updatedAt: '2026-12-01T00:00:00Z',
   };

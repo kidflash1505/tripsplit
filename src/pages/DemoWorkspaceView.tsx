@@ -41,7 +41,9 @@ import type {
   NavigationPage,
   SettlementRecord,
   TransportMode,
+  TripLeg,
   TripStatus,
+  TripStop,
   UpdateExpenseInput,
 } from '../types/trip';
 
@@ -82,7 +84,7 @@ export const DemoWorkspaceView: React.FC<DemoWorkspaceViewProps> = ({
   );
 
   const consecutiveLegs = useMemo(() => {
-    const result = [];
+    const result: Array<{ from: TripStop; to: TripStop; leg: TripLeg | null }> = [];
     for (let i = 0; i < orderedStops.length - 1; i += 1) {
       const from = orderedStops[i];
       const to = orderedStops[i + 1];
@@ -147,6 +149,7 @@ export const DemoWorkspaceView: React.FC<DemoWorkspaceViewProps> = ({
         memberId: p.memberId,
         shareMinor: p.shareMinor,
         createdAt: nowIso,
+        updatedAt: nowIso,
       })),
     };
     setState((prev) => ({
@@ -182,6 +185,7 @@ export const DemoWorkspaceView: React.FC<DemoWorkspaceViewProps> = ({
                 memberId: p.memberId,
                 shareMinor: p.shareMinor,
                 createdAt: nowIso,
+                updatedAt: nowIso,
               })),
             }
           : exp,

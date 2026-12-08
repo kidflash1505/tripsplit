@@ -154,17 +154,20 @@ export async function fetchUserTripsWithMembers(
 ): Promise<Trip[]> {
   const supabase = getSupabaseClient();
 
-  let { data: tripsData, error: tripsError } = await supabase
+  const primaryRes = await supabase
     .from('trips')
     .select(TRIP_SELECT_COLUMNS)
     .order('created_at', { ascending: false });
+
+  let rawTripsData: unknown = primaryRes.data;
+  let tripsError = primaryRes.error;
 
   if (tripsError && isMissingOriginColumnError(tripsError)) {
     const legacyRes = await supabase
       .from('trips')
       .select(TRIP_LEGACY_SELECT_COLUMNS)
       .order('created_at', { ascending: false });
-    tripsData = legacyRes.data as typeof tripsData;
+    rawTripsData = legacyRes.data;
     tripsError = legacyRes.error;
   }
 
@@ -172,7 +175,7 @@ export async function fetchUserTripsWithMembers(
     throw new Error(tripsError.message || 'Unable to load your trips.');
   }
 
-  const tripRows = (tripsData ?? []) as DbTripRow[];
+  const tripRows = (Array.isArray(rawTripsData) ? rawTripsData : []) as DbTripRow[];
   if (tripRows.length === 0) {
     return [];
   }

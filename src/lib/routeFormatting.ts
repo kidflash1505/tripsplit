@@ -173,22 +173,31 @@ export function formatDistanceKm(distanceKm: number | null): string | null {
 }
 
 export function minorUnitsToMajorInput(
-  amountMinor: number,
+  amountMinor: number | bigint,
   minorUnitDigits: number,
   options?: { blankIfZero?: boolean },
 ): string {
-  const safeMinor = Number.isSafeInteger(amountMinor)
-    ? amountMinor
-    : Number.isFinite(amountMinor)
-    ? Math.trunc(amountMinor)
-    : 0;
+  let absMinor: bigint;
+  let isZero = false;
 
-  if (options?.blankIfZero && safeMinor === 0) {
+  if (typeof amountMinor === 'bigint') {
+    isZero = amountMinor === 0n;
+    absMinor = amountMinor < 0n ? -amountMinor : amountMinor;
+  } else {
+    const safeMinor = Number.isSafeInteger(amountMinor)
+      ? amountMinor
+      : Number.isFinite(amountMinor)
+      ? Math.trunc(amountMinor)
+      : 0;
+    isZero = safeMinor === 0;
+    absMinor = BigInt(safeMinor < 0 ? -safeMinor : safeMinor);
+  }
+
+  if (options?.blankIfZero && isZero) {
     return '';
   }
 
   const safeDigits = Number.isInteger(minorUnitDigits) && minorUnitDigits > 0 ? minorUnitDigits : 0;
-  const absMinor = BigInt(safeMinor < 0 ? -safeMinor : safeMinor);
 
   if (safeDigits === 0) {
     return absMinor.toString();

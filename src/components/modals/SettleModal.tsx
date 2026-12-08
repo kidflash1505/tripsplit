@@ -361,7 +361,7 @@ export const SettleModal: React.FC<SettleModalProps> = ({
             value={paymentReference}
             onChange={(e) => setPaymentReference(e.target.value)}
             disabled={isSubmitting}
-            icon={<Wallet className="w-4 h-4" />}
+            leftIcon={<Wallet className="w-4 h-4" />}
           />
         </div>
       </form>

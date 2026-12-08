@@ -113,6 +113,7 @@ export function createRajasthanDemoState(): RajasthanDemoState {
       arrivalDate: '2026-12-10',
       departureDate: '2026-12-12',
       notes: 'Amber Fort sunrise tour, Hawa Mahal walk, and heritage courtyard stay.',
+      createdBy: DEMO_OWNER_USER_ID,
       createdAt: '2026-12-01T10:20:00Z',
       updatedAt: '2026-12-01T10:20:00Z',
     },
@@ -125,6 +126,7 @@ export function createRajasthanDemoState(): RajasthanDemoState {
       arrivalDate: '2026-12-12',
       departureDate: '2026-12-14',
       notes: 'Diya joins the circle at Pushkar. Kabir departs after desert camp checkout.',
+      createdBy: DEMO_OWNER_USER_ID,
       createdAt: '2026-12-01T10:22:00Z',
       updatedAt: '2026-12-01T10:22:00Z',
     },
@@ -137,6 +139,7 @@ export function createRajasthanDemoState(): RajasthanDemoState {
       arrivalDate: '2026-12-14',
       departureDate: '2026-12-16',
       notes: 'Lake Pichola sunset ferry and Aravalli scooter ride.',
+      createdBy: DEMO_OWNER_USER_ID,
       createdAt: '2026-12-01T10:24:00Z',
       updatedAt: '2026-12-01T10:24:00Z',
     },
@@ -155,6 +158,7 @@ export function createRajasthanDemoState(): RajasthanDemoState {
       carrier: 'NH-48 Highway SUV',
       bookingRef: 'RJ14-CAB-09',
       notes: 'Morning departure after Jaipur hotel breakfast.',
+      createdBy: DEMO_OWNER_USER_ID,
       createdAt: '2026-12-01T10:30:00Z',
       updatedAt: '2026-12-01T10:30:00Z',
     },
@@ -170,6 +174,7 @@ export function createRajasthanDemoState(): RajasthanDemoState {
       carrier: 'Chetak Express 3AC',
       bookingRef: 'PNR-4821904',
       notes: 'Evening overnight chair-car connection to Udaipur City.',
+      createdBy: DEMO_OWNER_USER_ID,
       createdAt: '2026-12-01T10:32:00Z',
       updatedAt: '2026-12-01T10:32:00Z',
     },
@@ -177,6 +182,7 @@ export function createRajasthanDemoState(): RajasthanDemoState {
 
   const trip: Trip = {
     id: DEMO_TRIP_ID,
+    ownerId: DEMO_OWNER_USER_ID,
     title: 'Rajasthan Royal Heritage Loop',
     origin: 'Delhi',
     destination: 'Jaipur, Pushkar & Udaipur, Rajasthan',
@@ -189,7 +195,6 @@ export function createRajasthanDemoState(): RajasthanDemoState {
     description:
       '7-day collaborative desert & lakes circuit with mid-trip joiner Diya (Pushkar) and early leaver Kabir.',
     coverImageUrl: '/images/destinations/jaipur.jpg',
-    createdBy: DEMO_OWNER_USER_ID,
     createdAt: '2026-12-01T10:00:00Z',
     updatedAt: '2026-12-01T10:32:00Z',
     currentUserRole: 'owner',
@@ -247,6 +252,7 @@ export function createRajasthanDemoState(): RajasthanDemoState {
         memberId: s.memberId,
         shareMinor: s.shareMinor,
         createdAt: '2026-12-10T14:00:00Z',
+        updatedAt: '2026-12-10T14:00:00Z',
       })),
     },
     {
@@ -275,6 +281,7 @@ export function createRajasthanDemoState(): RajasthanDemoState {
           memberId: 'demo-mem-aarav',
           shareMinor: 140000,
           createdAt: '2026-12-11T21:15:00Z',
+          updatedAt: '2026-12-11T21:15:00Z',
         },
         {
           id: 'demo-ep-2-meera',
@@ -283,6 +290,7 @@ export function createRajasthanDemoState(): RajasthanDemoState {
           memberId: 'demo-mem-meera',
           shareMinor: 120000,
           createdAt: '2026-12-11T21:15:00Z',
+          updatedAt: '2026-12-11T21:15:00Z',
         },
         {
           id: 'demo-ep-2-kabir',
@@ -291,6 +299,7 @@ export function createRajasthanDemoState(): RajasthanDemoState {
           memberId: 'demo-mem-kabir',
           shareMinor: 100000,
           createdAt: '2026-12-11T21:15:00Z',
+          updatedAt: '2026-12-11T21:15:00Z',
         },
       ],
     },
@@ -319,6 +328,7 @@ export function createRajasthanDemoState(): RajasthanDemoState {
         memberId: s.memberId,
         shareMinor: s.shareMinor,
         createdAt: '2026-12-13T18:30:00Z',
+        updatedAt: '2026-12-13T18:30:00Z',
       })),
     },
     {
@@ -346,6 +356,7 @@ export function createRajasthanDemoState(): RajasthanDemoState {
         memberId: s.memberId,
         shareMinor: s.shareMinor,
         createdAt: '2026-12-15T16:00:00Z',
+        updatedAt: '2026-12-15T16:00:00Z',
       })),
     },
   ];
@@ -380,6 +391,7 @@ export function insertAjmerDemoStop(state: RajasthanDemoState): RajasthanDemoSta
     arrivalDate: '2026-12-12',
     departureDate: '2026-12-12',
     notes: 'Added mid-route stop before Pushkar — bike ride across Ana Sagar & Nag Pahar pass.',
+    createdBy: DEMO_OWNER_USER_ID,
     createdAt: '2026-12-08T00:00:00Z',
     updatedAt: '2026-12-08T00:00:00Z',
   };
@@ -411,6 +423,7 @@ export function insertAjmerDemoStop(state: RajasthanDemoState): RajasthanDemoSta
       carrier: 'NH-48 Express Cab',
       bookingRef: 'RJ14-AJM-01',
       notes: 'Highway hop from Jaipur to Ajmer.',
+      createdBy: DEMO_OWNER_USER_ID,
       createdAt: '2026-12-08T00:00:00Z',
       updatedAt: '2026-12-08T00:00:00Z',
     });
@@ -428,6 +441,7 @@ export function insertAjmerDemoStop(state: RajasthanDemoState): RajasthanDemoSta
       carrier: 'Royal Enfield Himalayan Fleet',
       bookingRef: 'BIKE-PSH-15',
       notes: 'Scenic Nag Pahar ghat bike ride into Pushkar.',
+      createdBy: DEMO_OWNER_USER_ID,
       createdAt: '2026-12-08T00:00:00Z',
       updatedAt: '2026-12-08T00:00:00Z',
     });
