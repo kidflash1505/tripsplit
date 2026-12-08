@@ -51,16 +51,33 @@ export interface ExpenseEditRestriction {
   ineligibleParticipants: HistoricalParticipantIssue[];
 }
 
+interface StopIndex {
+  orderedStops: TripStop[];
+  stopById: Map<string, TripStop>;
+  oneBasedById: Map<string, number>;
+}
+
+function buildStopIndex(stops: TripStop[]): StopIndex {
+  const orderedStops = sortTripStops(stops);
+  const stopById = new Map<string, TripStop>();
+  const oneBasedById = new Map<string, number>();
+  orderedStops.forEach((stop, idx) => {
+    stopById.set(stop.id, stop);
+    oneBasedById.set(stop.id, idx + 1);
+  });
+  return { orderedStops, stopById, oneBasedById };
+}
+
 function getStopLabel(stop: TripStop, oneBasedById: Map<string, number>): string {
   const pos = oneBasedById.get(stop.id);
   return pos !== undefined ? `#${pos} ${stop.name}` : stop.name;
 }
 
-export function evaluateMemberExpenseEligibility(
+function evaluateMemberExpenseEligibilityIndexed(
   member: TripMember,
   expenseDate: string,
   stopId: string | null,
-  stops: TripStop[],
+  stopIndex: StopIndex,
 ): ExpenseMemberEligibility {
   if (!isValidIsoDate(expenseDate)) {
     return {
@@ -97,13 +114,7 @@ export function evaluateMemberExpenseEligibility(
     };
   }
 
-  const orderedStops = sortTripStops(stops);
-  const stopById = new Map<string, TripStop>();
-  const oneBasedById = new Map<string, number>();
-  orderedStops.forEach((stop, idx) => {
-    stopById.set(stop.id, stop);
-    oneBasedById.set(stop.id, idx + 1);
-  });
+  const { orderedStops, stopById, oneBasedById } = stopIndex;
 
   const joinStop = member.joinStopId ? stopById.get(member.joinStopId) ?? null : null;
   if (member.joinStopId && !joinStop) {
@@ -215,14 +226,24 @@ export function evaluateMemberExpenseEligibility(
   };
 }
 
+export function evaluateMemberExpenseEligibility(
+  member: TripMember,
+  expenseDate: string,
+  stopId: string | null,
+  stops: TripStop[],
+): ExpenseMemberEligibility {
+  return evaluateMemberExpenseEligibilityIndexed(member, expenseDate, stopId, buildStopIndex(stops));
+}
+
 export function evaluateTripMembersExpenseEligibility(
   members: TripMember[],
   expenseDate: string,
   stopId: string | null,
   stops: TripStop[],
 ): TripMembersExpenseEligibilitySummary {
+  const stopIndex = buildStopIndex(stops);
   const evaluations = members.map((member) =>
-    evaluateMemberExpenseEligibility(member, expenseDate, stopId, stops),
+    evaluateMemberExpenseEligibilityIndexed(member, expenseDate, stopId, stopIndex),
   );
   const eligibleMembers: TripMember[] = [];
   const requiresStopMembers: ExpenseMemberEligibility[] = [];
@@ -257,6 +278,7 @@ export function getExpenseEditRestriction(
 ): ExpenseEditRestriction {
   const allowActiveAdminOverride = Boolean(options?.allowActiveAdminOverride);
   const memberById = new Map<string, TripMember>(members.map((member) => [member.id, member]));
+  const stopIndex = buildStopIndex(stops);
   const nonActiveParticipants: ExpenseEditRestriction['nonActiveParticipants'] = [];
   const blockedParticipants: HistoricalParticipantIssue[] = [];
   const requiresStopParticipants: HistoricalParticipantIssue[] = [];
@@ -281,11 +303,11 @@ export function getExpenseEditRestriction(
 
     if (member.membershipStatus !== 'active') {
       nonActiveParticipants.push({ participant, member });
-      const evalResult = evaluateMemberExpenseEligibility(
+      const evalResult = evaluateMemberExpenseEligibilityIndexed(
         member,
         expense.expenseDate,
         expense.stopId,
-        stops,
+        stopIndex,
       );
       const issue: HistoricalParticipantIssue = {
         participant,
@@ -303,11 +325,11 @@ export function getExpenseEditRestriction(
       continue;
     }
 
-    const evalResult = evaluateMemberExpenseEligibility(
+    const evalResult = evaluateMemberExpenseEligibilityIndexed(
       member,
       expense.expenseDate,
       expense.stopId,
-      stops,
+      stopIndex,
     );
 
     if (evalResult.status === 'requires_stop') {

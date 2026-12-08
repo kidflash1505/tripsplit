@@ -1,7 +1,22 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import type { EmailOtpType, Session, SupabaseClient, User } from '@supabase/supabase-js';
+import type { Session, SupabaseClient, User } from '@supabase/supabase-js';
 import { readPendingJoinCode } from '../lib/joinRoute';
 import { isSupabaseConfigured, supabase, supabaseConfigError } from '../lib/supabase';
+import {
+  executeAuthCallback,
+  parseAuthCallbackLocation,
+  resendConfirmationForEmail,
+  signInWithEmail,
+  signOutAccount,
+  signUpWithEmail,
+  type AuthActionResult,
+  type AuthCallbackOutcome,
+  type AuthCallbackSnapshot,
+  type SignUpParams,
+  type SignUpResult,
+} from '../services/authService';
+
+export type { AuthActionResult, SignUpParams, SignUpResult };
 
 function buildAuthEmailRedirectTo(): string | undefined {
   if (typeof window === 'undefined') {
@@ -13,23 +28,6 @@ function buildAuthEmailRedirectTo(): string | undefined {
     url.searchParams.set('join', pendingCode);
   }
   return url.toString();
-}
-
-export interface SignUpParams {
-  email: string;
-  password: string;
-  fullName?: string;
-}
-
-export interface SignUpResult {
-  error: string | null;
-  needsEmailConfirmation: boolean;
-  alreadyRegisteredHint?: boolean;
-}
-
-export interface AuthActionResult {
-  error: string | null;
-  emailNotConfirmed?: boolean;
 }
 
 export interface AuthContextValue {
@@ -49,81 +47,11 @@ export interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-const EMAIL_NOT_CONFIRMED_PATTERN = /email not confirmed/i;
-
-interface AuthCallbackSnapshot {
-  key: string;
-  callbackError: string | null;
-  callbackErrorCode: string | null;
-  callbackErrorDesc: string | null;
-  tokenHash: string | null;
-  otpType: string | null;
-  hasPkceCode: boolean;
-  hasHashTokens: boolean;
-}
-
-interface AuthCallbackOutcome {
-  verificationMessage: string | null;
-  verificationError: string | null;
-  hasPkceOrImplicitCallback: boolean;
-}
-
 function captureUrlCallbackSnapshot(): AuthCallbackSnapshot | null {
   if (typeof window === 'undefined') {
     return null;
   }
-
-  const searchParams = new URLSearchParams(window.location.search);
-  const hashString = window.location.hash.startsWith('#')
-    ? window.location.hash.slice(1)
-    : window.location.hash;
-  const hashParams = new URLSearchParams(hashString);
-
-  const callbackError = searchParams.get('error') ?? hashParams.get('error');
-  const callbackErrorCode = searchParams.get('error_code') ?? hashParams.get('error_code');
-  const callbackErrorDesc =
-    searchParams.get('error_description') ?? hashParams.get('error_description');
-  const tokenHash = searchParams.get('token_hash');
-  const otpType = searchParams.get('type');
-  const pkceCode = searchParams.get('code');
-  const hashAccessToken = hashParams.get('access_token');
-  const hashRefreshToken = hashParams.get('refresh_token');
-
-  const hasCallback = Boolean(
-    callbackError ||
-      callbackErrorCode ||
-      callbackErrorDesc ||
-      tokenHash ||
-      pkceCode ||
-      hashAccessToken ||
-      hashRefreshToken,
-  );
-
-  if (!hasCallback) {
-    return null;
-  }
-
-  const key = JSON.stringify({
-    callbackError,
-    callbackErrorCode,
-    callbackErrorDesc,
-    tokenHash,
-    otpType,
-    pkceCode,
-    hashAccessToken,
-    hashRefreshToken,
-  });
-
-  return {
-    key,
-    callbackError,
-    callbackErrorCode,
-    callbackErrorDesc,
-    tokenHash,
-    otpType,
-    hasPkceCode: Boolean(pkceCode),
-    hasHashTokens: Boolean(hashAccessToken || hashRefreshToken),
-  };
+  return parseAuthCallbackLocation(window.location.search, window.location.hash);
 }
 
 function clearAuthUrlParams(): void {
@@ -182,55 +110,7 @@ function processAuthCallbackOnce(client: SupabaseClient): Promise<AuthCallbackOu
   }
 
   activeCallbackKey = targetSnapshot.key;
-  activeCallbackPromise = (async (): Promise<AuthCallbackOutcome> => {
-    let verificationMessage: string | null = null;
-    let verificationError: string | null = null;
-
-    try {
-      if (
-        targetSnapshot.callbackError ||
-        targetSnapshot.callbackErrorCode ||
-        targetSnapshot.callbackErrorDesc
-      ) {
-        if (targetSnapshot.callbackErrorCode === 'otp_expired') {
-          verificationError =
-            'Your confirmation link has expired or was already used. Request a new verification email or sign in if already confirmed.';
-        } else {
-          verificationError =
-            targetSnapshot.callbackErrorDesc ??
-            'Unable to complete email verification. Please request a new confirmation email.';
-        }
-        clearAuthUrlParams();
-      }
-
-      if (
-        targetSnapshot.tokenHash &&
-        (targetSnapshot.otpType === 'signup' || targetSnapshot.otpType === 'email')
-      ) {
-        const { error: otpError } = await client.auth.verifyOtp({
-          token_hash: targetSnapshot.tokenHash,
-          type: targetSnapshot.otpType as EmailOtpType,
-        });
-        if (otpError) {
-          verificationError = otpError.message;
-        } else {
-          verificationMessage = 'Email verified! You are now signed in.';
-        }
-        clearAuthUrlParams();
-      }
-    } catch (err) {
-      verificationError =
-        err instanceof Error ? err.message : 'Unable to complete email verification.';
-      clearAuthUrlParams();
-    }
-
-    return {
-      verificationMessage,
-      verificationError,
-      hasPkceOrImplicitCallback: targetSnapshot.hasPkceCode || targetSnapshot.hasHashTokens,
-    };
-  })();
-
+  activeCallbackPromise = executeAuthCallback(client, targetSnapshot, clearAuthUrlParams);
   return activeCallbackPromise;
 }
 
@@ -322,127 +202,50 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
-  const signUp = useCallback(
-    async ({ email, password, fullName }: SignUpParams): Promise<SignUpResult> => {
-      if (!supabase) {
-        return {
-          error: supabaseConfigError ?? 'Supabase client is not configured.',
-          needsEmailConfirmation: false,
-        };
-      }
-
-      const trimmedEmail = email.trim();
-      const trimmedName = fullName?.trim();
-      const emailRedirectTo = buildAuthEmailRedirectTo();
-
-      const { data, error } = await supabase.auth.signUp({
-        email: trimmedEmail,
-        password,
-        options: {
-          emailRedirectTo,
-          data: trimmedName ? { full_name: trimmedName } : undefined,
-        },
-      });
-
-      if (error) {
-        return {
-          error: error.message,
-          needsEmailConfirmation: false,
-        };
-      }
-
-      if (!data.session) {
-        const alreadyRegisteredHint = Boolean(
-          data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0,
-        );
-        return {
-          error: null,
-          needsEmailConfirmation: true,
-          alreadyRegisteredHint,
-        };
-      }
-
-      setSession(data.session);
-      setUser(data.session.user);
-      return {
-        error: null,
-        needsEmailConfirmation: false,
-      };
-    },
-    [],
-  );
-
-  const signIn = useCallback(async (email: string, password: string): Promise<AuthActionResult> => {
-    if (!supabase) {
-      return {
-        error: supabaseConfigError ?? 'Supabase client is not configured.',
-      };
-    }
-
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
-      password,
+  const signUp = useCallback(async (params: SignUpParams): Promise<SignUpResult> => {
+    const result = await signUpWithEmail(supabase, params, {
+      emailRedirectTo: buildAuthEmailRedirectTo(),
+      configError: supabaseConfigError,
     });
-
-    if (error) {
-      const emailNotConfirmed =
-        error.code === 'email_not_confirmed' || EMAIL_NOT_CONFIRMED_PATTERN.test(error.message);
-      return {
-        error: emailNotConfirmed
-          ? 'Please verify your email address before signing in. Check your inbox or resend the confirmation email.'
-          : error.message,
-        emailNotConfirmed,
-      };
+    if (result.session) {
+      setSession(result.session);
+      setUser(result.session.user);
     }
-
-    if (!data.session) {
-      return {
-        error: 'Email verification is required before signing in.',
-        emailNotConfirmed: true,
-      };
-    }
-
-    setSession(data.session);
-    setUser(data.session.user);
-    setVerificationError(null);
-    return { error: null };
-  }, []);
-
-  const resendConfirmationEmail = useCallback(async (email: string): Promise<AuthActionResult> => {
-    if (!supabase) {
-      return {
-        error: supabaseConfigError ?? 'Supabase client is not configured.',
-      };
-    }
-
-    const emailRedirectTo = buildAuthEmailRedirectTo();
-    const { error } = await supabase.auth.resend({
-      type: 'signup',
-      email: email.trim(),
-      options: emailRedirectTo ? { emailRedirectTo } : undefined,
-    });
-
     return {
-      error: error ? error.message : null,
+      error: result.error,
+      needsEmailConfirmation: result.needsEmailConfirmation,
+      alreadyRegisteredHint: result.alreadyRegisteredHint,
     };
   }, []);
 
+  const signIn = useCallback(async (email: string, password: string): Promise<AuthActionResult> => {
+    const result = await signInWithEmail(supabase, email, password, supabaseConfigError);
+    if (result.session) {
+      setSession(result.session);
+      setUser(result.session.user);
+      setVerificationError(null);
+    }
+    return {
+      error: result.error,
+      emailNotConfirmed: result.emailNotConfirmed,
+    };
+  }, []);
+
+  const resendConfirmationEmail = useCallback(async (email: string): Promise<AuthActionResult> => {
+    return resendConfirmationForEmail(supabase, email, {
+      emailRedirectTo: buildAuthEmailRedirectTo(),
+      configError: supabaseConfigError,
+    });
+  }, []);
+
   const signOut = useCallback(async (): Promise<AuthActionResult> => {
-    if (!supabase) {
-      return {
-        error: supabaseConfigError ?? 'Supabase client is not configured.',
-      };
+    const result = await signOutAccount(supabase, supabaseConfigError);
+    if (!result.error) {
+      setSession(null);
+      setUser(null);
+      setVerificationMessage(null);
     }
-
-    const { error } = await supabase.auth.signOut();
-    if (error) {
-      return { error: error.message };
-    }
-
-    setSession(null);
-    setUser(null);
-    setVerificationMessage(null);
-    return { error: null };
+    return result;
   }, []);
 
   const value = useMemo<AuthContextValue>(

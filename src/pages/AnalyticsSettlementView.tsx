@@ -71,12 +71,6 @@ const CATEGORY_BAR_STYLES: Record<ExpenseCategory, string> = {
   other: 'bg-[#64748B]',
 };
 
-function formatSignedMinorUnits(value: bigint, currency: string): string {
-  if (value === 0n) return formatMinorUnits(0n, currency);
-  if (value > 0n) return `+${formatMinorUnits(value, currency)}`;
-  return `-${formatMinorUnits(-value, currency)}`;
-}
-
 export const AnalyticsSettlementView: React.FC<AnalyticsSettlementViewProps> = ({
   trip,
   currentUserId,
@@ -105,6 +99,11 @@ export const AnalyticsSettlementView: React.FC<AnalyticsSettlementViewProps> = (
     if (!trip) return null;
     return computeTripFinancialSummary(trip.members, expenses, settlements, trip.currency);
   }, [trip, expenses, settlements]);
+
+  const memberById = useMemo(
+    () => new Map((trip?.members ?? []).map((m) => [m.id, m])),
+    [trip?.members],
+  );
 
   const categoryBreakdown = useMemo(
     () => computeExpenseCategoryBreakdown(expenses),
@@ -193,7 +192,6 @@ export const AnalyticsSettlementView: React.FC<AnalyticsSettlementViewProps> = (
   const isAdminOrOwner = Boolean(
     actorMember && (actorMember.role === 'owner' || actorMember.role === 'admin'),
   );
-  const memberById = new Map(trip.members.map((m) => [m.id, m]));
   const activeCount = Math.max(
     1,
     trip.members.filter((m) => m.membershipStatus === 'active').length,
@@ -564,7 +562,7 @@ export const AnalyticsSettlementView: React.FC<AnalyticsSettlementViewProps> = (
                           : 'text-ink-muted'
                       }`}
                     >
-                      Net: {formatSignedMinorUnits(row.netBalanceMinor, trip.currency)}
+                      Net: {formatMinorUnits(row.netBalanceMinor, trip.currency, { showSign: true })}
                     </span>
                   </div>
 

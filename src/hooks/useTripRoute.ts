@@ -280,10 +280,10 @@ export function useTripRoute({
       return runRouteMutation(async (targetTripId) => {
         const result = await deleteTripStop(targetTripId, stopId);
         if (syncRef.current?.shouldRefreshAfterMutation(targetTripId)) {
-          await refreshRoute({ silent: true });
-          if (onMembersMaybeChanged) {
-            await onMembersMaybeChanged();
-          }
+          await Promise.all([
+            refreshRoute({ silent: true }),
+            onMembersMaybeChanged ? onMembersMaybeChanged() : Promise.resolve(),
+          ]);
         }
         return result;
       });

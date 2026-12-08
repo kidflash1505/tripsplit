@@ -1,11 +1,15 @@
-import { toSafeIntegerMinor } from '../lib/currency';
+import { toSafeIntegerMinor } from '../lib/currency.ts';
 import {
   isMissingRpcError,
   isValidIsoDate,
   isValidTransportMode,
   sortTripStops,
-} from '../lib/routeFormatting';
-import { getSupabaseClient } from '../lib/supabase';
+} from '../lib/routeFormatting.ts';
+import {
+  getSupabaseClientOrThrow,
+  type SupabaseClientLike,
+  type SupabaseErrorLike,
+} from '../lib/supabaseRegistry.ts';
 import type {
   CreateTripStopInput,
   TransportMode,
@@ -13,12 +17,7 @@ import type {
   TripStop,
   UpdateTripStopInput,
   UpsertTripLegInput,
-} from '../types/trip';
-
-interface SupabaseErrorLike {
-  code?: string;
-  message?: string;
-}
+} from '../types/trip.ts';
 
 interface DbTripStopRow {
   id: string;
@@ -159,11 +158,14 @@ function validateStopFields(input: {
   };
 }
 
-export async function fetchTripRoute(tripId: string): Promise<{
+export async function fetchTripRoute(
+  tripId: string,
+  client?: SupabaseClientLike,
+): Promise<{
   stops: TripStop[];
   legs: TripLeg[];
 }> {
-  const supabase = getSupabaseClient();
+  const supabase = getSupabaseClientOrThrow(client);
   const [stopsRes, legsRes] = await Promise.all([
     supabase
       .from('trip_stops')
@@ -199,6 +201,7 @@ export async function createTripStop(
   userId: string,
   input: CreateTripStopInput,
   existingStops: TripStop[],
+  client?: SupabaseClientLike,
 ): Promise<string> {
   const validated = validateStopFields(input);
   const location = input.location.trim();
@@ -210,7 +213,7 @@ export async function createTripStop(
     throw new Error(`Stop sequence position must be between 1 and ${maxAllowedPosition}.`);
   }
 
-  const supabase = getSupabaseClient();
+  const supabase = getSupabaseClientOrThrow(client);
   const { data: rpcData, error: rpcError } = await supabase.rpc('insert_trip_stop_at_position', {
     p_trip_id: tripId,
     p_name: validated.name,
@@ -273,6 +276,7 @@ export async function updateTripStop(
   stopId: string,
   input: UpdateTripStopInput,
   existingStops: TripStop[],
+  client?: SupabaseClientLike,
 ): Promise<void> {
   const validated = validateStopFields(input);
   const location = input.location.trim();
@@ -288,7 +292,7 @@ export async function updateTripStop(
     }
   }
 
-  const supabase = getSupabaseClient();
+  const supabase = getSupabaseClientOrThrow(client);
   const needsReorder = targetOrder !== undefined && targetOrder !== currentOneBasedIndex;
 
   const { data: rpcData, error: rpcError } = await supabase.rpc('update_trip_stop_with_order', {
@@ -347,8 +351,9 @@ export async function updateTripStop(
 export async function deleteTripStop(
   tripId: string,
   stopId: string,
+  client?: SupabaseClientLike,
 ): Promise<{ reindexed: boolean }> {
-  const supabase = getSupabaseClient();
+  const supabase = getSupabaseClientOrThrow(client);
   const { error: rpcError } = await supabase.rpc('delete_trip_stop_and_reindex', {
     p_trip_id: tripId,
     p_stop_id: stopId,
@@ -386,12 +391,13 @@ export async function deleteTripStop(
 export async function reorderTripStops(
   tripId: string,
   orderedStopIds: string[],
+  client?: SupabaseClientLike,
 ): Promise<void> {
   if (orderedStopIds.length === 0) {
     throw new Error('No stops to reorder.');
   }
 
-  const supabase = getSupabaseClient();
+  const supabase = getSupabaseClientOrThrow(client);
   const { error } = await supabase.rpc('reorder_trip_stops', {
     p_trip_id: tripId,
     p_ordered_stop_ids: orderedStopIds,
@@ -410,6 +416,7 @@ export async function upsertTripLeg(
   input: UpsertTripLegInput,
   existingLegId: string | null,
   stops: TripStop[],
+  client?: SupabaseClientLike,
 ): Promise<string> {
   if (!isValidTransportMode(input.transportMode)) {
     throw new Error('Select a valid transport mode.');
@@ -445,7 +452,7 @@ export async function upsertTripLeg(
   const bookingRef = input.bookingRef?.trim() || null;
   const notes = input.notes.trim();
 
-  const supabase = getSupabaseClient();
+  const supabase = getSupabaseClientOrThrow(client);
   const { data, error } = await supabase.rpc('upsert_trip_leg', {
     p_trip_id: tripId,
     p_from_stop_id: input.fromStopId,
@@ -477,8 +484,12 @@ export async function upsertTripLeg(
   return data;
 }
 
-export async function deleteTripLeg(tripId: string, legId: string): Promise<void> {
-  const supabase = getSupabaseClient();
+export async function deleteTripLeg(
+  tripId: string,
+  legId: string,
+  client?: SupabaseClientLike,
+): Promise<void> {
+  const supabase = getSupabaseClientOrThrow(client);
   const { data, error } = await supabase
     .from('trip_legs')
     .delete()

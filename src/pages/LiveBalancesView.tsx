@@ -46,12 +46,6 @@ export interface LiveBalancesViewProps {
   onRecordSettlement: (input: CreateSettlementInput) => Promise<void>;
 }
 
-function formatSignedMinorUnits(value: bigint, currency: string): string {
-  if (value === 0n) return formatMinorUnits(0n, currency);
-  if (value > 0n) return `+${formatMinorUnits(value, currency)}`;
-  return `-${formatMinorUnits(-value, currency)}`;
-}
-
 export const LiveBalancesView: React.FC<LiveBalancesViewProps> = ({
   trip,
   currentUserId,
@@ -75,6 +69,11 @@ export const LiveBalancesView: React.FC<LiveBalancesViewProps> = ({
     if (!trip) return null;
     return computeTripFinancialSummary(trip.members, expenses, settlements, trip.currency);
   }, [trip, expenses, settlements]);
+
+  const memberById = useMemo(
+    () => new Map((trip?.members ?? []).map((m) => [m.id, m])),
+    [trip?.members],
+  );
 
   if (isLoading && !trip) {
     return (
@@ -162,7 +161,6 @@ export const LiveBalancesView: React.FC<LiveBalancesViewProps> = ({
   const isAdminOrOwner = Boolean(
     actorMember && (actorMember.role === 'owner' || actorMember.role === 'admin'),
   );
-  const memberById = new Map(trip.members.map((m) => [m.id, m]));
 
   const canRecordTransfer = (t: SuggestedTransfer): boolean =>
     Boolean(
@@ -382,7 +380,7 @@ export const LiveBalancesView: React.FC<LiveBalancesViewProps> = ({
                           {formatMinorUnits(row.consumedMinor, trip.currency)}
                         </td>
                         <td className="py-3.5 px-4 text-right font-mono font-semibold text-ink-secondary tabular-nums">
-                          {formatSignedMinorUnits(settledNet, trip.currency)}
+                          {formatMinorUnits(settledNet, trip.currency, { showSign: true })}
                         </td>
                         <td className="py-3.5 px-5 text-right">
                           <div className="inline-flex flex-col items-end gap-0.5">
@@ -395,7 +393,7 @@ export const LiveBalancesView: React.FC<LiveBalancesViewProps> = ({
                                   : 'text-ink-muted'
                               }`}
                             >
-                              {formatSignedMinorUnits(row.netBalanceMinor, trip.currency)}
+                              {formatMinorUnits(row.netBalanceMinor, trip.currency, { showSign: true })}
                             </span>
                             <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
                               {isCreditor ? 'Gets Back' : isDebtor ? 'Owes Group' : 'Settled'}
@@ -452,7 +450,7 @@ export const LiveBalancesView: React.FC<LiveBalancesViewProps> = ({
                               : 'text-ink-muted'
                           }`}
                         >
-                          {formatSignedMinorUnits(row.netBalanceMinor, trip.currency)}
+                          {formatMinorUnits(row.netBalanceMinor, trip.currency, { showSign: true })}
                         </p>
                         <p className="text-[10px] font-bold uppercase text-ink-muted">
                           {isCreditor ? 'Gets Back' : isDebtor ? 'Owes' : 'Settled'}

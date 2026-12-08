@@ -1,22 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  ExpenseSyncController,
-  resolveVisibleExpenseState,
-  type ScopedExpenseSlice,
-} from '../lib/expenseSyncState';
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { useCallback } from 'react';
 import {
   createTripSettlement,
   fetchTripSettlements,
   reverseTripSettlement,
   updateTripSettlementStatus,
 } from '../services/settlementsService';
-import type {
-  CreateSettlementInput,
-  SettlementRecord,
-} from '../types/trip';
+import type { CreateSettlementInput, SettlementRecord } from '../types/trip';
+import { useTripScopedSlice } from './useTripScopedSlice';
 
-const REALTIME_DEBOUNCE_MS = 300;
+const SETTLEMENT_REALTIME_TABLES = ['settlements'] as const;
 
 export interface UseTripSettlementsParams {
   tripId: string | null;
@@ -47,227 +39,37 @@ export function useTripSettlements({
   userId,
   canReadSettlements,
 }: UseTripSettlementsParams): UseTripSettlementsResult {
-  const [slice, setSlice] = useState<ScopedExpenseSlice<SettlementRecord>>({
+  const {
+    items: settlements,
+    isLoading,
+    error,
+    isMutating,
+    refresh: refreshSettlements,
+    runMutation,
+    shouldRefreshAfterMutation,
+  } = useTripScopedSlice<SettlementRecord>({
     tripId,
-    expenses: [],
-    isLoading: Boolean(tripId && canReadSettlements),
-    error: null,
-    mutatingTripId: null,
+    canRead: canReadSettlements,
+    topicPrefix: 'tripsplit-settlements',
+    realtimeTables: SETTLEMENT_REALTIME_TABLES,
+    concurrentMutationMessage:
+      'Another settlement update is already in progress. Please wait a moment.',
+    loadErrorFallback: 'Unable to load settlements.',
+    fetcher: fetchTripSettlements,
   });
-
-  const syncRef = useRef<ExpenseSyncController | null>(null);
-  if (!syncRef.current) {
-    syncRef.current = new ExpenseSyncController();
-  }
-  syncRef.current.syncContext(tripId, canReadSettlements);
-
-  const visible = resolveVisibleExpenseState(slice, tripId, canReadSettlements);
-  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const clearDebounce = useCallback(() => {
-    if (debounceTimerRef.current !== null) {
-      clearTimeout(debounceTimerRef.current);
-      debounceTimerRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => {
-    const sync = syncRef.current;
-    sync?.setMounted(true);
-    return () => {
-      sync?.setMounted(false);
-      clearDebounce();
-    };
-  }, [clearDebounce]);
-
-  const refreshSettlements = useCallback(
-    async (options?: { silent?: boolean }): Promise<void> => {
-      const sync = syncRef.current;
-      if (!sync) return;
-
-      const requestedTripId = tripId;
-      const requestedCanRead = canReadSettlements;
-      const seq = sync.beginFetch(requestedTripId, requestedCanRead);
-
-      if (seq === null) {
-        if (
-          (!requestedTripId || !requestedCanRead) &&
-          sync.activeTripId === requestedTripId &&
-          sync.canReadExpenses === requestedCanRead
-        ) {
-          clearDebounce();
-          setSlice({
-            tripId: requestedTripId,
-            expenses: [],
-            isLoading: false,
-            error: null,
-            mutatingTripId: null,
-          });
-        }
-        return;
-      }
-
-      clearDebounce();
-      if (!options?.silent) {
-        setSlice((prev) => ({
-          tripId: requestedTripId,
-          expenses: prev.tripId === requestedTripId ? prev.expenses : [],
-          isLoading: true,
-          error: null,
-          mutatingTripId: prev.tripId === requestedTripId ? prev.mutatingTripId : null,
-        }));
-      }
-
-      try {
-        const fetched = await fetchTripSettlements(requestedTripId as string);
-        if (!sync.canApplyFetchResult(seq, requestedTripId as string)) {
-          return;
-        }
-        setSlice((prev) => ({
-          tripId: requestedTripId,
-          expenses: fetched,
-          isLoading: false,
-          error: null,
-          mutatingTripId: prev.tripId === requestedTripId ? prev.mutatingTripId : null,
-        }));
-      } catch (err) {
-        if (!sync.canApplyFetchResult(seq, requestedTripId as string)) {
-          return;
-        }
-        const message = err instanceof Error ? err.message : 'Unable to load settlements.';
-        setSlice((prev) => ({
-          tripId: requestedTripId,
-          expenses: prev.tripId === requestedTripId ? prev.expenses : [],
-          isLoading: false,
-          error: message,
-          mutatingTripId: prev.tripId === requestedTripId ? prev.mutatingTripId : null,
-        }));
-      }
-    },
-    [tripId, canReadSettlements, clearDebounce],
-  );
-
-  useEffect(() => {
-    const sync = syncRef.current;
-    if (!tripId || !canReadSettlements) {
-      sync?.invalidateFetches();
-      clearDebounce();
-      setSlice({
-        tripId,
-        expenses: [],
-        isLoading: false,
-        error: null,
-        mutatingTripId: null,
-      });
-      return;
-    }
-
-    setSlice({
-      tripId,
-      expenses: [],
-      isLoading: true,
-      error: null,
-      mutatingTripId: null,
-    });
-
-    void refreshSettlements();
-
-    return () => {
-      clearDebounce();
-      sync?.invalidateFetches();
-    };
-  }, [tripId, canReadSettlements, refreshSettlements, clearDebounce]);
-
-  useEffect(() => {
-    const sync = syncRef.current;
-    if (!sync || !tripId || !canReadSettlements || !isSupabaseConfigured || !supabase) {
-      return;
-    }
-
-    const client = supabase;
-    const subscribedTripId = tripId;
-    const { nonce } = sync.beginSubscription(subscribedTripId);
-    const channelTopic = `tripsplit-settlements-${subscribedTripId}-${nonce}`;
-
-    const scheduleRefresh = () => {
-      if (!sync.isSubscriptionCurrent(nonce, subscribedTripId)) {
-        return;
-      }
-      clearDebounce();
-      debounceTimerRef.current = setTimeout(() => {
-        debounceTimerRef.current = null;
-        if (
-          sync.isSubscriptionCurrent(nonce, subscribedTripId) &&
-          sync.shouldRefreshAfterMutation(subscribedTripId)
-        ) {
-          void refreshSettlements({ silent: true });
-        }
-      }, REALTIME_DEBOUNCE_MS);
-    };
-
-    const channel = client
-      .channel(channelTopic)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'settlements',
-          filter: `trip_id=eq.${subscribedTripId}`,
-        },
-        scheduleRefresh,
-      )
-      .subscribe();
-
-    return () => {
-      sync.endSubscription(nonce);
-      clearDebounce();
-      void client.removeChannel(channel);
-    };
-  }, [tripId, canReadSettlements, refreshSettlements, clearDebounce]);
-
-  const runMutation = useCallback(
-    async <T,>(action: (targetTripId: string) => Promise<T>): Promise<T> => {
-      const sync = syncRef.current;
-      if (!sync) {
-        throw new Error('Settlements state is not initialized.');
-      }
-      const capturedTripId = tripId;
-      const capturedCanRead = canReadSettlements;
-      const token = sync.beginMutation(capturedTripId, capturedCanRead);
-
-      setSlice((prev) => ({
-        ...prev,
-        tripId: prev.tripId === capturedTripId ? prev.tripId : capturedTripId,
-        mutatingTripId: capturedTripId,
-      }));
-      try {
-        return await action(capturedTripId as string);
-      } finally {
-        if (sync.finishMutation(token)) {
-          setSlice((prev) =>
-            prev.mutatingTripId === capturedTripId
-              ? { ...prev, mutatingTripId: null }
-              : prev,
-          );
-        }
-      }
-    },
-    [tripId, canReadSettlements],
-  );
 
   const recordSettlement = useCallback(
     async (input: CreateSettlementInput): Promise<string> => {
       return runMutation(async (targetTripId) => {
         const activeCurrency = currency ?? 'INR';
         const id = await createTripSettlement(targetTripId, userId, activeCurrency, input);
-        if (syncRef.current?.shouldRefreshAfterMutation(targetTripId)) {
+        if (shouldRefreshAfterMutation(targetTripId)) {
           await refreshSettlements({ silent: true });
         }
         return id;
       });
     },
-    [currency, userId, runMutation, refreshSettlements],
+    [currency, userId, runMutation, refreshSettlements, shouldRefreshAfterMutation],
   );
 
   const updateSettlementStatus = useCallback(
@@ -284,32 +86,32 @@ export function useTripSettlements({
           paymentMethod,
           paymentReference,
         );
-        if (syncRef.current?.shouldRefreshAfterMutation(targetTripId)) {
+        if (shouldRefreshAfterMutation(targetTripId)) {
           await refreshSettlements({ silent: true });
         }
       });
     },
-    [runMutation, refreshSettlements],
+    [runMutation, refreshSettlements, shouldRefreshAfterMutation],
   );
 
   const reverseSettlement = useCallback(
     async (original: SettlementRecord): Promise<string> => {
       return runMutation(async (targetTripId) => {
         const id = await reverseTripSettlement(targetTripId, userId, original);
-        if (syncRef.current?.shouldRefreshAfterMutation(targetTripId)) {
+        if (shouldRefreshAfterMutation(targetTripId)) {
           await refreshSettlements({ silent: true });
         }
         return id;
       });
     },
-    [userId, runMutation, refreshSettlements],
+    [userId, runMutation, refreshSettlements, shouldRefreshAfterMutation],
   );
 
   return {
-    settlements: visible.expenses,
-    isLoading: visible.isLoading,
-    error: visible.error,
-    isMutating: visible.isMutating,
+    settlements,
+    isLoading,
+    error,
+    isMutating,
     refreshSettlements,
     recordSettlement,
     updateSettlementStatus,

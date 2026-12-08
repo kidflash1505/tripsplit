@@ -84,14 +84,15 @@ export const DemoWorkspaceView: React.FC<DemoWorkspaceViewProps> = ({
   );
 
   const consecutiveLegs = useMemo(() => {
+    const legByPair = new Map<string, TripLeg>();
+    for (const item of state.legs) {
+      legByPair.set(`${item.fromStopId}->${item.toStopId}`, item);
+    }
     const result: Array<{ from: TripStop; to: TripStop; leg: TripLeg | null }> = [];
     for (let i = 0; i < orderedStops.length - 1; i += 1) {
       const from = orderedStops[i];
       const to = orderedStops[i + 1];
-      const leg = state.legs.find(
-        (item) => item.fromStopId === from.id && item.toStopId === to.id,
-      );
-      result.push({ from, to, leg: leg ?? null });
+      result.push({ from, to, leg: legByPair.get(`${from.id}->${to.id}`) ?? null });
     }
     return result;
   }, [orderedStops, state.legs]);

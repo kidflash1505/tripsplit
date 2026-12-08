@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   ArrowRight,
   Calendar,
@@ -24,7 +24,12 @@ import {
 } from '../lib/destinationImages';
 import { formatLocalDateIso } from '../lib/expenseAttendance';
 import { summarizeTripMembers } from '../lib/memberRules';
-import { getRecentTrips, getUpcomingTrips } from '../lib/tripDiscovery';
+import { getTripDurationDays } from '../lib/routeFormatting';
+import {
+  countTripsByDiscoveryFilter,
+  getRecentTrips,
+  getUpcomingTrips,
+} from '../lib/tripDiscovery';
 import type { NavigationPage, Trip } from '../types/trip';
 
 export interface DashboardViewProps {
@@ -44,15 +49,6 @@ export interface DashboardViewProps {
   onAcceptInvite: (tripId: string) => Promise<void>;
 }
 
-function getTripDayCount(startDate: string, endDate: string): number {
-  const startMs = Date.parse(`${startDate}T00:00:00Z`);
-  const endMs = Date.parse(`${endDate}T00:00:00Z`);
-  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) {
-    return 1;
-  }
-  return Math.round((endMs - startMs) / 86400000) + 1;
-}
-
 export const DashboardView: React.FC<DashboardViewProps> = ({
   profileName,
   trips,
@@ -70,18 +66,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onAcceptInvite,
 }) => {
   const firstName = profileName.trim().split(/\s+/)[0] || 'Traveler';
-  const todayIso = formatLocalDateIso(new Date());
+  const todayIso = useMemo(() => formatLocalDateIso(new Date()), []);
 
-  const ongoingCount = trips.filter((t) => t.status === 'ongoing').length;
-  const planningCount = trips.filter((t) => t.status === 'planning').length;
-  const completedCount = trips.filter((t) => t.status === 'completed').length;
+  const tripCounts = useMemo(
+    () => countTripsByDiscoveryFilter(trips, todayIso),
+    [trips, todayIso],
+  );
+  const { ongoing: ongoingCount, planning: planningCount, completed: completedCount } = tripCounts;
 
-  const upcomingTrips = getUpcomingTrips(trips, todayIso);
-  const recentTrips = getRecentTrips(trips).slice(0, 6);
+  const upcomingTrips = useMemo(() => getUpcomingTrips(trips, todayIso), [trips, todayIso]);
+  const recentTrips = useMemo(() => getRecentTrips(trips).slice(0, 6), [trips]);
 
-  const activeTripMemberSummary = activeTrip ? summarizeTripMembers(activeTrip.members) : null;
+  const activeTripMemberSummary = useMemo(
+    () => (activeTrip ? summarizeTripMembers(activeTrip.members) : null),
+    [activeTrip],
+  );
   const activeTripDays = activeTrip
-    ? getTripDayCount(activeTrip.startDate, activeTrip.endDate)
+    ? getTripDurationDays(activeTrip.startDate, activeTrip.endDate)
     : 0;
 
   return (

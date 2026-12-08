@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches:
+      - vercel-production
       - review/database-schema
       - 'feature/**'
   pull_request:
@@ -46,20 +47,15 @@ jobs:
       - name: Production build
         run: npm run build
 
-      - name: Run Node test suites
-        run: |
-          node --experimental-strip-types tests/memberAndRouteRules.test.ts
-          node --experimental-strip-types tests/expenseSplitting.test.ts
-          node --experimental-strip-types tests/expenseAttendance.test.ts
-          node --experimental-strip-types tests/expenseSnapshot.test.ts
-          node --experimental-strip-types tests/upgradeFeatures.test.ts
-          node --experimental-strip-types tests/competitionScenarios.test.ts
+      - name: Run full Node test suite
+        run: npm test
 
       - name: Verify build output and static safeguards
         run: |
           test -f dist/index.html
           for img in goa manali jaipur kerala udaipur varanasi kashmir mountains beach city default-travel; do
             test -s "dist/images/destinations/${img}.jpg"
+            test -s "dist/images/destinations/${img}.webp"
           done
           node --input-type=module -e "import { readFileSync } from 'node:fs'; JSON.parse(readFileSync('vercel.json', 'utf8')); console.log('vercel.json valid');"
           if grep -rnE "signInWithOAuth|provider:[[:space:]]*['\"]google" src/ supabase/; then

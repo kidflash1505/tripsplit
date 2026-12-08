@@ -1,17 +1,16 @@
-import { isValidEmail, normalizeEmail, validateAttendanceWindow } from '../lib/memberRules';
-import { getSupabaseClient } from '../lib/supabase';
+import { isValidEmail, normalizeEmail, validateAttendanceWindow } from '../lib/memberRules.ts';
+import {
+  getSupabaseClientOrThrow,
+  type SupabaseClientLike,
+  type SupabaseErrorLike,
+} from '../lib/supabaseRegistry.ts';
 import type {
   InviteTripMemberInput,
   ReinstateMemberOptions,
   TripMember,
   TripStop,
   UpdateMemberAttendanceInput,
-} from '../types/trip';
-
-interface SupabaseErrorLike {
-  code?: string;
-  message?: string;
-}
+} from '../types/trip.ts';
 
 function mapMemberServiceError(err: SupabaseErrorLike | null | undefined, fallback: string): Error {
   const code = err?.code;
@@ -70,6 +69,7 @@ export async function inviteTripMember(
     currentUserEmail?: string;
     stops: TripStop[];
   },
+  client?: SupabaseClientLike,
 ): Promise<string> {
   const displayName = input.displayName.trim();
   if (!displayName) {
@@ -110,7 +110,7 @@ export async function inviteTripMember(
     throw new Error(attendanceError);
   }
 
-  const supabase = getSupabaseClient();
+  const supabase = getSupabaseClientOrThrow(client);
   const { data, error } = await supabase
     .from('trip_members')
     .insert({
@@ -142,8 +142,11 @@ export async function inviteTripMember(
   return inserted.id;
 }
 
-export async function acceptTripInvitation(tripId: string): Promise<string> {
-  const supabase = getSupabaseClient();
+export async function acceptTripInvitation(
+  tripId: string,
+  client?: SupabaseClientLike,
+): Promise<string> {
+  const supabase = getSupabaseClientOrThrow(client);
   const { data, error } = await supabase.rpc('accept_trip_invite', {
     p_trip_id: tripId,
   });
@@ -163,12 +166,13 @@ export async function updateTripMemberRole(
   tripId: string,
   memberId: string,
   nextRole: 'admin' | 'member',
+  client?: SupabaseClientLike,
 ): Promise<void> {
   if (nextRole !== 'admin' && nextRole !== 'member') {
     throw new Error('Role must be Admin or Member.');
   }
 
-  const supabase = getSupabaseClient();
+  const supabase = getSupabaseClientOrThrow(client);
   const { data, error } = await supabase
     .from('trip_members')
     .update({ role: nextRole })
@@ -195,13 +199,14 @@ export async function updateTripMemberAttendance(
   memberId: string,
   input: UpdateMemberAttendanceInput,
   stops: TripStop[],
+  client?: SupabaseClientLike,
 ): Promise<void> {
   const attendanceError = validateAttendanceWindow(input, stops);
   if (attendanceError) {
     throw new Error(attendanceError);
   }
 
-  const supabase = getSupabaseClient();
+  const supabase = getSupabaseClientOrThrow(client);
   const { data, error } = await supabase
     .from('trip_members')
     .update({
@@ -227,7 +232,11 @@ export async function updateTripMemberAttendance(
   }
 }
 
-export async function removeTripMember(tripId: string, member: TripMember): Promise<void> {
+export async function removeTripMember(
+  tripId: string,
+  member: TripMember,
+  client?: SupabaseClientLike,
+): Promise<void> {
   if (member.role === 'owner') {
     throw new Error('The trip owner cannot be removed from the trip.');
   }
@@ -236,7 +245,7 @@ export async function removeTripMember(tripId: string, member: TripMember): Prom
     throw new Error('This member has already been removed from the trip.');
   }
 
-  const supabase = getSupabaseClient();
+  const supabase = getSupabaseClientOrThrow(client);
 
   if (member.membershipStatus === 'invited') {
     const { data, error } = await supabase
@@ -286,6 +295,7 @@ export async function reinstateTripMember(
   member: TripMember,
   stops: TripStop[],
   options?: ReinstateMemberOptions,
+  client?: SupabaseClientLike,
 ): Promise<void> {
   if (member.role === 'owner') {
     throw new Error('The trip owner is already active.');
@@ -338,7 +348,7 @@ export async function reinstateTripMember(
     updatePayload.leave_stop_id = options.repairAttendance.leaveStopId;
   }
 
-  const supabase = getSupabaseClient();
+  const supabase = getSupabaseClientOrThrow(client);
   const { data, error } = await supabase
     .from('trip_members')
     .update(updatePayload)
@@ -363,8 +373,9 @@ export async function reinstateTripMember(
 export async function leaveTripMembership(
   tripId: string,
   leaveDate?: string | null,
+  client?: SupabaseClientLike,
 ): Promise<string> {
-  const supabase = getSupabaseClient();
+  const supabase = getSupabaseClientOrThrow(client);
   const trimmedLeaveDate = leaveDate?.trim() || null;
 
   const { data, error } = await supabase.rpc('leave_trip', {

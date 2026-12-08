@@ -1,9 +1,11 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { registerSupabaseClient } from './supabaseRegistry.ts';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim() ?? '';
-const supabasePublishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() ?? '';
+const metaEnv = (import.meta as { env?: Record<string, string | undefined> }).env;
+const supabaseUrl = metaEnv?.VITE_SUPABASE_URL?.trim() ?? '';
+const supabasePublishableKey = metaEnv?.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() ?? '';
 
-function validateSupabaseConfig(url: string, publishableKey: string): string | null {
+export function validateSupabaseConfig(url: string, publishableKey: string): string | null {
   const missingVars: string[] = [];
 
   if (!url) {
@@ -50,6 +52,8 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
       },
     })
   : null;
+
+registerSupabaseClient(supabase, supabaseConfigError);
 
 export function getSupabaseClient(): SupabaseClient {
   if (!supabase) {

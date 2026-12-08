@@ -1,6 +1,10 @@
-import { toSafeIntegerMinor } from '../lib/currency';
-import { isSafeCoverImageUrl } from '../lib/destinationImages';
-import { getSupabaseClient } from '../lib/supabase';
+import { toSafeIntegerMinor } from '../lib/currency.ts';
+import { isSafeCoverImageUrl } from '../lib/destinationImages.ts';
+import {
+  getSupabaseClientOrThrow,
+  type SupabaseClientLike,
+  type SupabaseErrorLike,
+} from '../lib/supabaseRegistry.ts';
 import type {
   CreateTripInput,
   MembershipStatus,
@@ -9,7 +13,7 @@ import type {
   TripMemberRole,
   TripStatus,
   UpdateTripInput,
-} from '../types/trip';
+} from '../types/trip.ts';
 
 interface DbTripRow {
   id: string;
@@ -27,6 +31,7 @@ interface DbTripRow {
   total_budget_minor: number | string;
   created_at: string;
   updated_at: string;
+  trip_members?: DbTripMemberRow[] | null;
 }
 
 interface DbTripMemberRow {
@@ -53,7 +58,7 @@ const TRIP_SELECT_COLUMNS =
 const TRIP_LEGACY_SELECT_COLUMNS =
   'id, owner_id, title, destination, description, cover_image_url, emoji, start_date, end_date, currency, status, total_budget_minor, created_at, updated_at';
 
-function isMissingOriginColumnError(error: { code?: string; message?: string } | null | undefined): boolean {
+function isMissingOriginColumnError(error: SupabaseErrorLike | null | undefined): boolean {
   if (!error) return false;
   const msg = (error.message ?? '').toLowerCase();
   return error.code === '42703' || error.code === 'PGRST204' || (msg.includes('origin') && msg.includes('column'));
@@ -61,6 +66,9 @@ function isMissingOriginColumnError(error: { code?: string; message?: string } |
 
 const TRIP_MEMBER_SELECT_COLUMNS =
   'id, trip_id, user_id, invited_email, display_name, avatar_url, role, membership_status, join_date, leave_date, join_stop_id, leave_stop_id, joined_at, created_at, updated_at';
+
+const TRIP_WITH_MEMBERS_SELECT = `${TRIP_SELECT_COLUMNS}, trip_members(${TRIP_MEMBER_SELECT_COLUMNS})`;
+const TRIP_WITH_MEMBERS_LEGACY_SELECT = `${TRIP_LEGACY_SELECT_COLUMNS}, trip_members(${TRIP_MEMBER_SELECT_COLUMNS})`;
 
 const ROLE_SORT_PRIORITY: Record<TripMemberRole, number> = {
   owner: 0,
@@ -151,12 +159,14 @@ function resolveCurrentUserMembership(
 export async function fetchUserTripsWithMembers(
   userId: string,
   userEmail?: string,
+  client?: SupabaseClientLike,
 ): Promise<Trip[]> {
-  const supabase = getSupabaseClient();
+  const supabase = getSupabaseClientOrThrow(client);
 
+  // Fetch trips and their RLS-filtered members in a single PostgREST round-trip.
   const primaryRes = await supabase
     .from('trips')
-    .select(TRIP_SELECT_COLUMNS)
+    .select(TRIP_WITH_MEMBERS_SELECT)
     .order('created_at', { ascending: false });
 
   let rawTripsData: unknown = primaryRes.data;
@@ -165,7 +175,7 @@ export async function fetchUserTripsWithMembers(
   if (tripsError && isMissingOriginColumnError(tripsError)) {
     const legacyRes = await supabase
       .from('trips')
-      .select(TRIP_LEGACY_SELECT_COLUMNS)
+      .select(TRIP_WITH_MEMBERS_LEGACY_SELECT)
       .order('created_at', { ascending: false });
     rawTripsData = legacyRes.data;
     tripsError = legacyRes.error;
@@ -180,30 +190,8 @@ export async function fetchUserTripsWithMembers(
     return [];
   }
 
-  const tripIds = tripRows.map((row) => row.id);
-  const { data: membersData, error: membersError } = await supabase
-    .from('trip_members')
-    .select(TRIP_MEMBER_SELECT_COLUMNS)
-    .in('trip_id', tripIds)
-    .order('created_at', { ascending: true });
-
-  if (membersError) {
-    throw new Error(membersError.message || 'Unable to load trip members.');
-  }
-
-  const memberRows = (membersData ?? []) as DbTripMemberRow[];
-  const membersByTripId = new Map<string, DbTripMemberRow[]>();
-  for (const row of memberRows) {
-    const existing = membersByTripId.get(row.trip_id);
-    if (existing) {
-      existing.push(row);
-    } else {
-      membersByTripId.set(row.trip_id, [row]);
-    }
-  }
-
   return tripRows.map((tripRow) => {
-    const rawMembers = membersByTripId.get(tripRow.id) ?? [];
+    const rawMembers = Array.isArray(tripRow.trip_members) ? tripRow.trip_members : [];
     const mappedMembers = rawMembers
       .map((memberRow) => mapDbTripMember(memberRow, tripRow))
       .sort((a, b) => {
@@ -244,7 +232,11 @@ export async function fetchUserTripsWithMembers(
   });
 }
 
-export async function createTrip(userId: string, input: CreateTripInput): Promise<string> {
+export async function createTrip(
+  userId: string,
+  input: CreateTripInput,
+  client?: SupabaseClientLike,
+): Promise<string> {
   const title = input.title.trim();
   const origin = input.origin?.trim() ?? '';
   const destination = input.destination.trim();
@@ -276,7 +268,7 @@ export async function createTrip(userId: string, input: CreateTripInput): Promis
     throw new Error('Cover photo URL must use https://, http://, or a curated destination path.');
   }
 
-  const supabase = getSupabaseClient();
+  const supabase = getSupabaseClientOrThrow(client);
   const basePayload = {
     owner_id: userId,
     title,
@@ -320,7 +312,11 @@ export async function createTrip(userId: string, input: CreateTripInput): Promis
   return inserted.id;
 }
 
-export async function updateTrip(tripId: string, input: UpdateTripInput): Promise<void> {
+export async function updateTrip(
+  tripId: string,
+  input: UpdateTripInput,
+  client?: SupabaseClientLike,
+): Promise<void> {
   const title = input.title.trim();
   const origin = input.origin?.trim() ?? '';
   const destination = input.destination.trim();
@@ -351,7 +347,7 @@ export async function updateTrip(tripId: string, input: UpdateTripInput): Promis
     throw new Error('Cover photo URL must use https://, http://, or a curated destination path.');
   }
 
-  const supabase = getSupabaseClient();
+  const supabase = getSupabaseClientOrThrow(client);
   const baseUpdate = {
     title,
     destination,
@@ -391,12 +387,16 @@ export async function updateTrip(tripId: string, input: UpdateTripInput): Promis
   }
 }
 
-export async function updateTripStatus(tripId: string, status: TripStatus): Promise<void> {
+export async function updateTripStatus(
+  tripId: string,
+  status: TripStatus,
+  client?: SupabaseClientLike,
+): Promise<void> {
   if (status !== 'planning' && status !== 'ongoing' && status !== 'completed') {
     throw new Error('Select a valid trip status.');
   }
 
-  const supabase = getSupabaseClient();
+  const supabase = getSupabaseClientOrThrow(client);
   const { data, error } = await supabase
     .from('trips')
     .update({ status })
