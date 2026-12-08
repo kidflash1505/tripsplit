@@ -14,13 +14,16 @@ import { AddExpenseModal } from './components/modals/AddExpenseModal';
 import { AddStopModal } from './components/modals/AddStopModal';
 import { InviteMemberModal } from './components/modals/InviteMemberModal';
 import { SettleModal } from './components/modals/SettleModal';
+import { DesignSpecsModal } from './components/design/DesignSpecsModal';
 import { SAMPLE_TRIPS } from './data/sampleData';
 import { Trip, NavigationPage, RouteStop, TripMember, Expense } from './types/trip';
+import { Smartphone, Monitor, Sparkles } from 'lucide-react';
 
 export default function App() {
   const [currentPage, setCurrentPage] = useState<NavigationPage>('dashboard');
   const [trips, setTrips] = useState<Trip[]>(SAMPLE_TRIPS);
   const [activeTripId, setActiveTripId] = useState<string>('trip-euro-2026');
+  const [previewDevice, setPreviewDevice] = useState<'desktop' | 'mobile'>('desktop');
 
   // Modal open states
   const [isCreateTripOpen, setIsCreateTripOpen] = useState(false);
@@ -28,6 +31,7 @@ export default function App() {
   const [isAddStopOpen, setIsAddStopOpen] = useState(false);
   const [isInviteMemberOpen, setIsInviteMemberOpen] = useState(false);
   const [isSettleOpen, setIsSettleOpen] = useState(false);
+  const [isDesignSpecsOpen, setIsDesignSpecsOpen] = useState(false);
 
   // Active trip resolution
   const activeTrip = trips.find((t) => t.id === activeTripId) || trips[0];
@@ -171,21 +175,90 @@ export default function App() {
     setTrips(updatedTrips);
   };
 
+  const renderActiveView = () => {
+    switch (currentPage) {
+      case 'dashboard':
+        return (
+          <DashboardView
+            trips={trips}
+            activeTrip={activeTrip}
+            onNavigate={setCurrentPage}
+            onSelectTrip={setActiveTripId}
+            onOpenCreateTrip={() => setIsCreateTripOpen(true)}
+            onOpenAddExpense={() => setIsAddExpenseOpen(true)}
+            onOpenDesignSpecs={() => setIsDesignSpecsOpen(true)}
+          />
+        );
+      case 'my-trips':
+        return (
+          <MyTripsView
+            trips={trips}
+            onSelectTrip={setActiveTripId}
+            onNavigate={setCurrentPage}
+            onOpenCreateTrip={() => setIsCreateTripOpen(true)}
+          />
+        );
+      case 'trip-overview':
+        return (
+          <TripOverviewView
+            trip={activeTrip}
+            onNavigate={setCurrentPage}
+            onOpenInvite={() => setIsInviteMemberOpen(true)}
+            onOpenAddStop={() => setIsAddStopOpen(true)}
+            onOpenAddExpense={() => setIsAddExpenseOpen(true)}
+          />
+        );
+      case 'route-planner':
+        return (
+          <RoutePlannerView
+            trip={activeTrip}
+            onOpenAddStop={() => setIsAddStopOpen(true)}
+            onUpdateStopTransport={() => {}}
+          />
+        );
+      case 'expenses':
+        return (
+          <ExpensesView
+            trip={activeTrip}
+            onOpenAddExpense={() => setIsAddExpenseOpen(true)}
+          />
+        );
+      case 'live-balances':
+        return (
+          <LiveBalancesView
+            trip={activeTrip}
+            onOpenSettle={() => setIsSettleOpen(true)}
+          />
+        );
+      case 'analytics-settlement':
+        return (
+          <AnalyticsSettlementView
+            trip={activeTrip}
+            onOpenSettle={() => setIsSettleOpen(true)}
+            onSettleAll={handleSettleAll}
+          />
+        );
+    }
+  };
+
   return (
-    <div className="min-h-screen bg-[#E8F5FF] text-[#172B4D] flex flex-col lg:flex-row antialiased font-sans">
-      {/* Desktop Sidebar */}
-      <Sidebar
-        currentPage={currentPage}
-        onNavigate={setCurrentPage}
-        activeTrip={activeTrip}
-        trips={trips}
-        onSelectTrip={setActiveTripId}
-        onOpenCreateTrip={() => setIsCreateTripOpen(true)}
-      />
+    <div className="min-h-screen bg-[#F0F7FF] text-[#1E293B] flex flex-col lg:flex-row antialiased font-sans">
+      {/* Desktop Navigation Sidebar (shown in standard desktop mode) */}
+      {previewDevice === 'desktop' && (
+        <Sidebar
+          currentPage={currentPage}
+          onNavigate={setCurrentPage}
+          activeTrip={activeTrip}
+          trips={trips}
+          onSelectTrip={setActiveTripId}
+          onOpenCreateTrip={() => setIsCreateTripOpen(true)}
+          onOpenDesignSpecs={() => setIsDesignSpecsOpen(true)}
+        />
+      )}
 
       {/* Main Viewport */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Mobile Navigation Header & Drawer */}
+        {/* Mobile Navigation Header & Drawer (native mobile screen or phone viewport) */}
         <MobileNav
           currentPage={currentPage}
           onNavigate={setCurrentPage}
@@ -194,78 +267,61 @@ export default function App() {
           onSelectTrip={setActiveTripId}
           onOpenCreateTrip={() => setIsCreateTripOpen(true)}
           onOpenAddExpense={() => setIsAddExpenseOpen(true)}
+          onOpenDesignSpecs={() => setIsDesignSpecsOpen(true)}
         />
 
-        {/* Desktop Sticky Header */}
+        {/* Desktop Sticky Header with Device Toggle */}
         <Header
           currentPage={currentPage}
           activeTrip={activeTrip}
+          previewDevice={previewDevice}
+          onToggleDevice={setPreviewDevice}
           onOpenCreateTrip={() => setIsCreateTripOpen(true)}
           onOpenAddExpense={() => setIsAddExpenseOpen(true)}
+          onOpenDesignSpecs={() => setIsDesignSpecsOpen(true)}
         />
 
-        {/* Page Content Viewport */}
-        <main className="flex-1 max-w-7xl mx-auto w-full p-4 sm:p-6 lg:p-8">
-          {currentPage === 'dashboard' && (
-            <DashboardView
-              trips={trips}
-              activeTrip={activeTrip}
-              onNavigate={setCurrentPage}
-              onSelectTrip={setActiveTripId}
-              onOpenCreateTrip={() => setIsCreateTripOpen(true)}
-              onOpenAddExpense={() => setIsAddExpenseOpen(true)}
-            />
-          )}
+        {/* Device Mode Switch: If 'mobile' mode selected on desktop, render inside a mobile frame */}
+        {previewDevice === 'mobile' ? (
+          <div className="flex-1 py-8 px-4 flex flex-col items-center justify-center bg-[#E5F2FE]/80">
+            <div className="mb-4 flex items-center gap-3">
+              <span className="text-xs font-bold uppercase tracking-wider text-[#0B1238]">
+                Mobile UI Frame (iPhone 15 Pro · 393 × 852)
+              </span>
+              <button
+                onClick={() => setPreviewDevice('desktop')}
+                className="text-xs font-bold text-[#0284C7] bg-white px-2.5 py-1 rounded-lg border border-[#D4E7FA] shadow-xs cursor-pointer"
+              >
+                Switch to Full Desktop
+              </button>
+            </div>
 
-          {currentPage === 'my-trips' && (
-            <MyTripsView
-              trips={trips}
-              onSelectTrip={setActiveTripId}
-              onNavigate={setCurrentPage}
-              onOpenCreateTrip={() => setIsCreateTripOpen(true)}
-            />
-          )}
+            {/* Simulated Mobile Device Frame */}
+            <div className="w-[393px] h-[840px] bg-[#F0F7FF] rounded-[48px] border-[10px] border-[#0B1238] shadow-[0_25px_70px_rgba(11,18,56,0.35)] overflow-hidden flex flex-col relative">
+              {/* Dynamic Island & Speaker */}
+              <div className="h-8 bg-white flex items-center justify-between px-6 pt-1 select-none shrink-0 border-b border-[#F0F7FF]">
+                <span className="text-[11px] font-bold text-[#0B1238]">9:41</span>
+                <div className="w-20 h-4 bg-[#0B1238] rounded-full mx-auto" />
+                <span className="text-[10px] font-bold text-[#0B1238]">5G · 100%</span>
+              </div>
 
-          {currentPage === 'trip-overview' && (
-            <TripOverviewView
-              trip={activeTrip}
-              onNavigate={setCurrentPage}
-              onOpenInvite={() => setIsInviteMemberOpen(true)}
-              onOpenAddStop={() => setIsAddStopOpen(true)}
-              onOpenAddExpense={() => setIsAddExpenseOpen(true)}
-            />
-          )}
+              {/* Mobile Content Scroll Area */}
+              <div className="flex-1 overflow-y-auto p-3.5 pb-20">
+                {renderActiveView()}
+              </div>
 
-          {currentPage === 'route-planner' && (
-            <RoutePlannerView
-              trip={activeTrip}
-              onOpenAddStop={() => setIsAddStopOpen(true)}
-              onUpdateStopTransport={() => {}}
-            />
-          )}
-
-          {currentPage === 'expenses' && (
-            <ExpensesView
-              trip={activeTrip}
-              onOpenAddExpense={() => setIsAddExpenseOpen(true)}
-            />
-          )}
-
-          {currentPage === 'live-balances' && (
-            <LiveBalancesView
-              trip={activeTrip}
-              onOpenSettle={() => setIsSettleOpen(true)}
-            />
-          )}
-
-          {currentPage === 'analytics-settlement' && (
-            <AnalyticsSettlementView
-              trip={activeTrip}
-              onOpenSettle={() => setIsSettleOpen(true)}
-              onSettleAll={handleSettleAll}
-            />
-          )}
-        </main>
+              {/* Mobile Frame Bottom Home Indicator */}
+              <div className="h-4 bg-white/95 flex items-center justify-center shrink-0">
+                <div className="w-28 h-1 bg-[#0B1238]/30 rounded-full" />
+              </div>
+            </div>
+          </div>
+        ) : (
+          /* Standard Desktop Viewport */
+          <main className="flex-1 max-w-7xl mx-auto w-full p-4 sm:p-6 lg:p-8">
+            {renderActiveView()}
+          </main>
+        )}
       </div>
 
       {/* Global Interactive Modals */}
@@ -304,6 +360,11 @@ export default function App() {
         members={activeTrip.members}
         currency={activeTrip.currency}
         onConfirmSettlement={handleConfirmSettlement}
+      />
+
+      <DesignSpecsModal
+        isOpen={isDesignSpecsOpen}
+        onClose={() => setIsDesignSpecsOpen(false)}
       />
     </div>
   );

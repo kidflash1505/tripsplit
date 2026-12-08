@@ -69,7 +69,7 @@ export const AddStopModal: React.FC<AddStopModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Add Multi-Stop Destination"
+      title="Add Route Destination"
       description="Plan new route waypoints and specify transport mode to the next leg."
       maxWidth="md"
       footer={
@@ -77,7 +77,7 @@ export const AddStopModal: React.FC<AddStopModalProps> = ({
           <Button variant="ghost" size="sm" onClick={onClose} type="button">
             Cancel
           </Button>
-          <Button variant="primary" size="sm" onClick={handleSubmit} type="button">
+          <Button variant="azure" size="sm" onClick={handleSubmit} type="button">
             Add Stop
           </Button>
         </>
@@ -85,7 +85,7 @@ export const AddStopModal: React.FC<AddStopModalProps> = ({
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {error && (
-          <div className="p-3 bg-[#DC4C4C]/10 border border-[#DC4C4C]/30 rounded-xl text-xs text-[#DC4C4C] font-medium">
+          <div className="p-3 bg-[#FFF1F3] border border-[#FECDD3] rounded-xl text-xs text-[#E11D48] font-semibold">
             {error}
           </div>
         )}
@@ -121,8 +121,8 @@ export const AddStopModal: React.FC<AddStopModalProps> = ({
           />
         </div>
 
-        <div className="pt-2 border-t border-[#E8F5FF]">
-          <h4 className="text-xs font-bold text-[#11145A] uppercase tracking-wider mb-2">
+        <div className="pt-2 border-t border-[#F0F7FF]">
+          <h4 className="text-xs font-bold text-[#0B1238] uppercase tracking-wider mb-2">
             Transit to Next Stop (Optional)
           </h4>
           <div className="grid grid-cols-2 gap-3 mb-3">

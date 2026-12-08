@@ -58,11 +58,11 @@ export const SettleModal: React.FC<SettleModalProps> = ({
               Cancel
             </Button>
             <Button
-              variant="success"
+              variant="azure"
               size="sm"
               onClick={handleSettle}
               disabled={!currentTx || currentTx.status === 'settled'}
-              leftIcon={<CheckCircle2 className="w-4 h-4" />}
+              leftIcon={<CheckCircle2 className="w-4 h-4 text-white" />}
             >
               Confirm Settlement
             </Button>
@@ -72,13 +72,13 @@ export const SettleModal: React.FC<SettleModalProps> = ({
     >
       {isDone ? (
         <div className="py-8 text-center space-y-3">
-          <div className="w-12 h-12 rounded-full bg-[#16A36A]/10 text-[#16A36A] flex items-center justify-center mx-auto">
+          <div className="w-12 h-12 rounded-full bg-[#EDFAF6] text-[#0D9488] flex items-center justify-center mx-auto border border-[#99F6E4]">
             <CheckCircle2 className="w-7 h-7" />
           </div>
-          <h4 className="text-base font-bold text-[#11145A]">Settlement Recorded!</h4>
-          <p className="text-xs text-[#172B4D]/70">
+          <h4 className="text-base font-bold text-[#0B1238]">Settlement Recorded!</h4>
+          <p className="text-xs text-[#64748B]">
             The balance between {currentTx && getMemberName(currentTx.fromMemberId)} and{' '}
-            {currentTx && getMemberName(currentTx.toMemberId)} has been updated.
+            {currentTx && getMemberName(currentTx.toMemberId)} has been marked as settled.
           </p>
         </div>
       ) : (
@@ -94,26 +94,26 @@ export const SettleModal: React.FC<SettleModalProps> = ({
           />
 
           {currentTx && (
-            <div className="p-4 bg-[#D9EEFF]/40 rounded-xl border border-[#BCDDFC] flex items-center justify-between">
+            <div className="p-4 bg-[#F0F8FF] rounded-2xl border border-[#D4E7FA] flex items-center justify-between">
               <div>
-                <p className="text-[11px] uppercase tracking-wider text-[#172B4D]/60 font-semibold">
+                <p className="text-[10px] uppercase tracking-wider text-[#64748B] font-bold">
                   Sender (Payer)
                 </p>
-                <p className="text-sm font-bold text-[#11145A]">
+                <p className="text-sm font-bold text-[#0B1238]">
                   {getMemberName(currentTx.fromMemberId)}
                 </p>
               </div>
               <div className="flex flex-col items-center px-3">
-                <span className="text-xs font-mono font-bold text-[#16A36A] tabular-nums">
+                <span className="text-xs font-mono font-bold text-[#0D9488] tabular-nums">
                   {currency} {currentTx.amount.toFixed(2)}
                 </span>
-                <ArrowRight className="w-4 h-4 text-[#11145A]" />
+                <ArrowRight className="w-4 h-4 text-[#F28C28]" />
               </div>
               <div className="text-right">
-                <p className="text-[11px] uppercase tracking-wider text-[#172B4D]/60 font-semibold">
+                <p className="text-[10px] uppercase tracking-wider text-[#64748B] font-bold">
                   Recipient
                 </p>
-                <p className="text-sm font-bold text-[#11145A]">
+                <p className="text-sm font-bold text-[#0B1238]">
                   {getMemberName(currentTx.toMemberId)}
                 </p>
               </div>
@@ -134,7 +134,7 @@ export const SettleModal: React.FC<SettleModalProps> = ({
 
           <Input
             label="Payment Reference / Note (Optional)"
-            placeholder="e.g. Transfer ID #884192"
+            placeholder="e.g. Revolut Tx #REV-99201"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
           />

@@ -5,7 +5,11 @@ import {
   Search,
   Users,
   Calendar,
-  Layers,
+  Wallet,
+  ArrowUpRight,
+  Sparkles,
+  DollarSign,
+  TrendingUp,
 } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Card, CardHeader, CardTitle, CardContent } from '../components/ui/Card';
@@ -42,13 +46,13 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
 
   const totalExpenseSum = trip.expenses.reduce((sum, e) => sum + e.amount, 0);
   const avgPerPerson = (totalExpenseSum / (trip.members.length || 1)).toFixed(2);
+  const userPaid = trip.members[0]?.paidTotal || 0;
 
-  // Category labels with emojis
   const categoryLabels: Record<ExpenseCategory, string> = {
     lodging: '🏨 Lodging',
     transport: '🚆 Transport',
-    food: '🍽️ Food',
-    activities: '🎟️ Activities',
+    food: '🍽️ Dining',
+    activities: '🎟️ Tours',
     shopping: '🛍️ Shopping',
     other: '✨ Other',
   };
@@ -58,66 +62,67 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-extrabold tracking-tight text-[#11145A]">
-            Shared Expenses & Splits
+          <h2 className="text-2xl font-extrabold tracking-tight text-[#0B1238]">
+            Shared Expenses Ledger
           </h2>
-          <p className="text-xs sm:text-sm text-[#172B4D]/70 mt-1">
-            Track group costs with equal or exact splits across participating members.
+          <p className="text-xs sm:text-sm text-[#64748B] mt-1">
+            Detailed itemized breakdown with equal and exact splits across participating travelers.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           <button
             onClick={() => setSimulateLoading(!simulateLoading)}
-            className="text-[11px] font-medium text-[#11145A] bg-[#D9EEFF] hover:bg-[#BCDDFC] px-2.5 py-1.5 rounded-lg border border-[#BCDDFC]"
+            className="text-[11px] font-semibold text-[#0B1238] bg-white hover:bg-[#F0F8FF] px-3 py-1.5 rounded-xl border border-[#D4E7FA] cursor-pointer"
           >
             {simulateLoading ? 'Show Content' : 'Simulate Loading'}
           </button>
           <Button
-            variant="accent"
+            variant="azure"
             size="sm"
             onClick={onOpenAddExpense}
-            leftIcon={<Plus className="w-4 h-4" />}
+            leftIcon={<Plus className="w-4 h-4 text-white" />}
           >
             Add Expense
           </Button>
         </div>
       </div>
 
-      {/* 3 Metric Cards */}
+      {/* 3 Metric Cards for Travel-Fintech Polish */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <Card padding="md" className="border border-[#BCDDFC]/70">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-[#172B4D]/60">
-            Total Trip Spend
+        <Card padding="md" className="border border-[#D4E7FA] shadow-travel-card">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+            Total Pool Spend
           </span>
-          <p className="text-2xl font-extrabold text-[#11145A] mt-1 font-mono tabular-nums">
+          <p className="text-2xl sm:text-3xl font-extrabold text-[#0B1238] mt-1 font-mono tabular-nums">
             ${totalExpenseSum.toFixed(2)}
           </p>
-          <span className="text-xs text-[#172B4D]/60">
-            Across {trip.expenses.length} shared receipts
+          <span className="text-xs text-[#64748B] mt-1 block">
+            Across {trip.expenses.length} verified expense items
           </span>
         </Card>
 
-        <Card padding="md" className="border border-[#BCDDFC]/70">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-[#172B4D]/60">
-            Your Contributions
+        <Card padding="md" className="border border-[#D4E7FA] shadow-travel-card">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+            Your Total Outlay
           </span>
-          <p className="text-2xl font-extrabold text-[#16A36A] mt-1 font-mono tabular-nums">
-            ${trip.members[0]?.paidTotal.toFixed(2) || '0.00'}
+          <p className="text-2xl sm:text-3xl font-extrabold text-[#0284C7] mt-1 font-mono tabular-nums">
+            ${userPaid.toFixed(2)}
           </p>
-          <span className="text-xs text-[#16A36A] font-semibold">
-            You paid for {trip.expenses.filter((e) => e.paidByMemberId === 'mem-1').length} items
+          <span className="text-xs text-[#0D9488] font-bold mt-1 block flex items-center gap-1">
+            <TrendingUp className="w-3.5 h-3.5" />
+            <span>You covered {trip.expenses.filter((e) => e.paidByMemberId === 'mem-1').length} bookings</span>
           </span>
         </Card>
 
-        <Card padding="md" className="border border-[#BCDDFC]/70">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-[#172B4D]/60">
-            Average per Traveler
+        <Card padding="md" className="border border-[#D4E7FA] shadow-travel-card">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+            Average Traveler Share
           </span>
-          <p className="text-2xl font-extrabold text-[#11145A] mt-1 font-mono tabular-nums">
+          <p className="text-2xl sm:text-3xl font-extrabold text-[#0B1238] mt-1 font-mono tabular-nums">
             ${avgPerPerson}
           </p>
-          <span className="text-xs text-[#172B4D]/60">
+          <span className="text-xs text-[#64748B] mt-1 block">
             Baseline for {trip.members.length} participants
           </span>
         </Card>
@@ -125,13 +130,13 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
 
       {/* Filter Tabs and Search Bar */}
       <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-        <div className="flex items-center gap-1 p-1 bg-[#D9EEFF]/70 rounded-xl overflow-x-auto border border-[#BCDDFC]/60">
+        <div className="flex items-center gap-1 p-1 bg-[#F0F8FF] rounded-xl overflow-x-auto border border-[#D4E7FA]">
           <button
             onClick={() => setSelectedCategory('all')}
-            className={`py-1.5 px-3 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
+            className={`py-1.5 px-3.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
               selectedCategory === 'all'
-                ? 'bg-white text-[#11145A] shadow-xs'
-                : 'text-[#172B4D]/70 hover:text-[#11145A]'
+                ? 'bg-white text-[#0B1238] shadow-xs'
+                : 'text-[#64748B] hover:text-[#0B1238]'
             }`}
           >
             All Categories ({trip.expenses.length})
@@ -140,10 +145,10 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
             <button
               key={cat}
               onClick={() => setSelectedCategory(cat)}
-              className={`py-1.5 px-3 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
+              className={`py-1.5 px-3 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
                 selectedCategory === cat
-                  ? 'bg-white text-[#11145A] shadow-xs'
-                  : 'text-[#172B4D]/70 hover:text-[#11145A]'
+                  ? 'bg-white text-[#0B1238] shadow-xs'
+                  : 'text-[#64748B] hover:text-[#0B1238]'
               }`}
             >
               {categoryLabels[cat]}
@@ -151,49 +156,49 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
           ))}
         </div>
 
-        <div className="w-full md:w-64">
+        <div className="w-full md:w-72">
           <Input
             placeholder="Search expense or payer..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            leftIcon={<Search className="w-4 h-4" />}
+            leftIcon={<Search className="w-4 h-4 text-[#64748B]" />}
           />
         </div>
       </div>
 
-      {/* Expenses List */}
+      {/* Expenses Ledger */}
       {simulateLoading ? (
         <LoadingState count={4} type="table" />
       ) : filteredExpenses.length === 0 ? (
         <EmptyState
-          title="No expenses found"
+          title="No expenses logged"
           description={
             search
-              ? `No expenses match "${search}". Try another search term.`
-              : `No expenses logged in "${selectedCategory}" category.`
+              ? `No expenses match "${search}". Try another keyword.`
+              : `No receipts logged in the "${selectedCategory}" category.`
           }
-          actionLabel="Add First Expense"
+          actionLabel="Add Expense"
           onAction={onOpenAddExpense}
         />
       ) : (
-        <Card className="border border-[#BCDDFC]/80 overflow-hidden">
+        <Card className="border border-[#D4E7FA] shadow-travel-card overflow-hidden">
           <CardHeader className="bg-white">
             <CardTitle className="text-base flex items-center gap-2">
-              <Receipt className="w-4 h-4 text-[#11145A]" />
-              <span>Recorded Expenses ({filteredExpenses.length})</span>
+              <Receipt className="w-4 h-4 text-[#0284C7]" />
+              <span>Verified Ledger Entries ({filteredExpenses.length})</span>
             </CardTitle>
           </CardHeader>
 
-          <CardContent className="p-0 divide-y divide-[#E8F5FF]">
+          <CardContent className="p-0 divide-y divide-[#F0F7FF]">
             {filteredExpenses.map((exp) => {
               const payer = trip.members.find((m) => m.id === exp.paidByMemberId);
               return (
                 <div
                   key={exp.id}
-                  className="p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-[#F7FBFF] transition-colors"
+                  className="p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-[#F0F8FF] transition-colors"
                 >
                   <div className="flex items-start gap-3.5 min-w-0">
-                    <div className="w-10 h-10 rounded-xl bg-[#D9EEFF] text-[#11145A] flex items-center justify-center font-bold text-sm shrink-0">
+                    <div className="w-10 h-10 rounded-xl bg-[#F0F8FF] border border-[#D4E7FA] text-[#0B1238] flex items-center justify-center font-bold text-sm shrink-0">
                       {exp.category === 'lodging'
                         ? '🏨'
                         : exp.category === 'transport'
@@ -205,48 +210,48 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
 
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h4 className="text-sm font-bold text-[#11145A] truncate">
+                        <h4 className="text-sm font-bold text-[#0B1238] truncate">
                           {exp.title}
                         </h4>
                         <Badge
-                          variant={exp.splitType === 'equal' ? 'navy' : 'orange'}
-                          size="sm"
+                          variant={exp.splitType === 'equal' ? 'azure' : 'orange'}
+                          size="xs"
                         >
-                          {exp.splitType === 'equal' ? 'Equal Split' : 'Exact Split'}
+                          {exp.splitType === 'equal' ? 'Equal Split' : 'Exact Allocation'}
                         </Badge>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-[#172B4D]/60 mt-1">
-                        <span className="font-semibold text-[#11145A]">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-[#64748B] mt-1">
+                        <span className="font-bold text-[#0B1238]">
                           Paid by {payer?.name || 'Traveler'}
                         </span>
                         <span>·</span>
-                        <span className="flex items-center gap-1">
-                          <Calendar className="w-3 h-3" />
-                          <span className="font-mono tabular-nums">{exp.date}</span>
+                        <span className="flex items-center gap-1 font-mono tabular-nums">
+                          <Calendar className="w-3 h-3 text-[#0284C7]" />
+                          <span>{exp.date}</span>
                         </span>
                         <span>·</span>
                         <span className="flex items-center gap-1">
                           <Users className="w-3 h-3" />
-                          <span>Split between {exp.splits.length} members</span>
+                          <span>{exp.splits.length} participants</span>
                         </span>
                       </div>
 
                       {exp.notes && (
-                        <p className="text-xs text-[#172B4D]/70 mt-1.5 italic">
+                        <p className="text-xs text-[#1E293B] mt-1.5 italic bg-[#FAFDFE] px-2.5 py-1 rounded-md border border-[#D4E7FA] inline-block">
                           "{exp.notes}"
                         </p>
                       )}
                     </div>
                   </div>
 
-                  {/* Amounts & Split Breakdown */}
-                  <div className="flex md:flex-col items-center md:items-end justify-between shrink-0 border-t md:border-t-0 pt-3 md:pt-0 border-[#E8F5FF]">
-                    <span className="text-lg font-bold font-mono text-[#11145A] tabular-nums">
+                  {/* Financial Amount & Individual Allocation in Tabular Numeral */}
+                  <div className="flex md:flex-col items-center md:items-end justify-between shrink-0 border-t md:border-t-0 pt-3 md:pt-0 border-[#F0F7FF]">
+                    <span className="text-lg font-bold font-mono text-[#0B1238] tabular-nums">
                       ${exp.amount.toFixed(2)}
                     </span>
-                    <span className="text-xs font-mono text-[#172B4D]/70 tabular-nums">
-                      ${(exp.amount / exp.splits.length).toFixed(2)} each
+                    <span className="text-xs font-mono text-[#64748B] tabular-nums font-medium">
+                      ${(exp.amount / exp.splits.length).toFixed(2)} / participant
                     </span>
                   </div>
                 </div>

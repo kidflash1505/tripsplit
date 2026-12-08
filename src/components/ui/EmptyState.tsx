@@ -25,21 +25,21 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
 }) => {
   return (
     <div
-      className={`flex flex-col items-center justify-center text-center p-8 sm:p-12 bg-white/70 rounded-2xl border border-dashed border-[#BCDDFC] ${className}`}
+      className={`flex flex-col items-center justify-center text-center p-8 sm:p-12 bg-white rounded-3xl border border-dashed border-[#D4E7FA] shadow-travel-card ${className}`}
     >
-      <div className="w-14 h-14 rounded-2xl bg-[#D9EEFF] text-[#11145A] flex items-center justify-center mb-4 shadow-sm">
+      <div className="w-14 h-14 rounded-2xl bg-[#F0F8FF] text-[#0284C7] flex items-center justify-center mb-4 border border-[#D4E7FA]">
         {icon || <Compass className="w-7 h-7 stroke-[1.75]" />}
       </div>
-      <h3 className="text-base sm:text-lg font-bold text-[#11145A] tracking-tight mb-1">
+      <h3 className="text-base sm:text-lg font-bold text-[#0B1238] tracking-tight mb-1">
         {title}
       </h3>
-      <p className="text-sm text-[#172B4D]/70 max-w-sm mb-6 leading-relaxed">
+      <p className="text-xs sm:text-sm text-[#64748B] max-w-sm mb-6 leading-relaxed">
         {description}
       </p>
       {(actionLabel || secondaryActionLabel) && (
         <div className="flex flex-wrap items-center justify-center gap-3">
           {actionLabel && onAction && (
-            <Button variant="primary" size="sm" onClick={onAction}>
+            <Button variant="azure" size="sm" onClick={onAction}>
               {actionLabel}
             </Button>
           )}

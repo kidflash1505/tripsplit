@@ -33,7 +33,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
 
   const toggleParticipant = (memberId: string) => {
     if (selectedParticipants.includes(memberId)) {
-      if (selectedParticipants.length === 1) return; // Keep at least one
+      if (selectedParticipants.length === 1) return;
       setSelectedParticipants(selectedParticipants.filter((id) => id !== memberId));
     } else {
       setSelectedParticipants([...selectedParticipants, memberId]);
@@ -60,7 +60,6 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
         amount: splitAmount,
       }));
     } else {
-      // Exact split
       let sum = 0;
       calculatedSplits = selectedParticipants.map((id) => {
         const val = parseFloat(exactAmounts[id] || '0');
@@ -89,7 +88,6 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
       date: new Date().toISOString().split('T')[0],
     });
 
-    // Reset
     setTitle('');
     setAmount('');
     setNotes('');
@@ -108,7 +106,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
           <Button variant="ghost" size="sm" onClick={onClose} type="button">
             Cancel
           </Button>
-          <Button variant="primary" size="sm" onClick={handleSubmit} type="button">
+          <Button variant="azure" size="sm" onClick={handleSubmit} type="button">
             Save Expense
           </Button>
         </>
@@ -116,7 +114,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {error && (
-          <div className="p-3 bg-[#DC4C4C]/10 border border-[#DC4C4C]/30 rounded-xl text-xs text-[#DC4C4C] font-medium">
+          <div className="p-3 bg-[#FFF1F3] border border-[#FECDD3] rounded-xl text-xs text-[#E11D48] font-semibold">
             {error}
           </div>
         )}
@@ -166,17 +164,17 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
 
         {/* Split Type Selector */}
         <div>
-          <label className="block text-xs font-semibold text-[#11145A] uppercase tracking-wider mb-1.5">
+          <label className="block text-xs font-bold text-[#0B1238] uppercase tracking-wider mb-1.5">
             Split Mode
           </label>
-          <div className="grid grid-cols-2 gap-2 p-1 bg-[#D9EEFF]/60 rounded-xl">
+          <div className="grid grid-cols-2 gap-2 p-1 bg-[#F0F8FF] rounded-xl border border-[#D4E7FA]">
             <button
               type="button"
               onClick={() => setSplitType('equal')}
-              className={`py-1.5 px-3 rounded-lg text-xs font-semibold transition-all ${
+              className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                 splitType === 'equal'
-                  ? 'bg-white text-[#11145A] shadow-sm'
-                  : 'text-[#172B4D]/70 hover:text-[#11145A]'
+                  ? 'bg-white text-[#0B1238] shadow-xs'
+                  : 'text-[#64748B] hover:text-[#0B1238]'
               }`}
             >
               Split Equally
@@ -184,10 +182,10 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
             <button
               type="button"
               onClick={() => setSplitType('exact')}
-              className={`py-1.5 px-3 rounded-lg text-xs font-semibold transition-all ${
+              className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                 splitType === 'exact'
-                  ? 'bg-white text-[#11145A] shadow-sm'
-                  : 'text-[#172B4D]/70 hover:text-[#11145A]'
+                  ? 'bg-white text-[#0B1238] shadow-xs'
+                  : 'text-[#64748B] hover:text-[#0B1238]'
               }`}
             >
               Exact Amounts
@@ -197,7 +195,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
 
         {/* Participant Selection */}
         <div>
-          <label className="block text-xs font-semibold text-[#11145A] uppercase tracking-wider mb-1.5">
+          <label className="block text-xs font-bold text-[#0B1238] uppercase tracking-wider mb-1.5">
             Split Between Members ({selectedParticipants.length})
           </label>
           <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
@@ -207,24 +205,24 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                 <div
                   key={member.id}
                   className={`flex items-center justify-between p-2.5 rounded-xl border transition-colors ${
-                    isSelected ? 'bg-white border-[#BCDDFC]' : 'bg-slate-50 border-slate-200 opacity-60'
+                    isSelected ? 'bg-white border-[#D4E7FA]' : 'bg-[#FAFDFE] border-slate-200 opacity-60'
                   }`}
                 >
-                  <label className="flex items-center gap-2.5 cursor-pointer text-xs font-medium text-[#11145A]">
+                  <label className="flex items-center gap-2.5 cursor-pointer text-xs font-bold text-[#0B1238]">
                     <input
                       type="checkbox"
                       checked={isSelected}
                       onChange={() => toggleParticipant(member.id)}
-                      className="rounded text-[#11145A] focus:ring-[#11145A] w-4 h-4"
+                      className="rounded text-[#0284C7] focus:ring-[#0284C7] w-4 h-4 cursor-pointer"
                     />
                     <span>{member.name}</span>
                     {member.isMidTripJoiner && (
-                      <span className="text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">
+                      <span className="text-[10px] bg-[#FFF4EB] text-[#D96B07] px-1.5 py-0.5 rounded font-bold border border-[#FED7AA]">
                         Mid-trip
                       </span>
                     )}
                     {member.isEarlyLeaver && (
-                      <span className="text-[10px] bg-rose-100 text-rose-800 px-1.5 py-0.5 rounded">
+                      <span className="text-[10px] bg-[#FFF1F3] text-[#E11D48] px-1.5 py-0.5 rounded font-bold border border-[#FECDD3]">
                         Early leave
                       </span>
                     )}
@@ -232,7 +230,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
 
                   {splitType === 'exact' && isSelected ? (
                     <div className="flex items-center gap-1">
-                      <span className="text-xs text-[#172B4D]/60">$</span>
+                      <span className="text-xs text-[#64748B]">$</span>
                       <input
                         type="number"
                         step="0.01"
@@ -244,11 +242,11 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                             [member.id]: e.target.value,
                           })
                         }
-                        className="w-20 text-xs px-2 py-1 rounded-lg border border-[#BCDDFC] text-right font-mono"
+                        className="w-20 text-xs px-2 py-1 rounded-lg border border-[#D4E7FA] text-right font-mono"
                       />
                     </div>
                   ) : splitType === 'equal' && isSelected && amount ? (
-                    <span className="text-xs font-mono text-[#172B4D]/70 tabular-nums">
+                    <span className="text-xs font-mono text-[#64748B] tabular-nums font-semibold">
                       {currency} {(parseFloat(amount || '0') / (selectedParticipants.length || 1)).toFixed(2)}
                     </span>
                   ) : null}

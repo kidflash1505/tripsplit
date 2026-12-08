@@ -59,15 +59,15 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Invite Trip Member"
-      description="Add travel companions and configure mid-trip joins or early departure dates."
+      title="Invite Travel Companion"
+      description="Add group members and configure mid-trip arrivals or early departure milestones."
       maxWidth="md"
       footer={
         <>
           <Button variant="ghost" size="sm" onClick={onClose} type="button">
             Cancel
           </Button>
-          <Button variant="primary" size="sm" onClick={handleSubmit} type="button">
+          <Button variant="azure" size="sm" onClick={handleSubmit} type="button">
             Send Invitation
           </Button>
         </>
@@ -75,7 +75,7 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {error && (
-          <div className="p-3 bg-[#DC4C4C]/10 border border-[#DC4C4C]/30 rounded-xl text-xs text-[#DC4C4C] font-medium">
+          <div className="p-3 bg-[#FFF1F3] border border-[#FECDD3] rounded-xl text-xs text-[#E11D48] font-semibold">
             {error}
           </div>
         )}
@@ -102,23 +102,23 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
           value={role}
           onChange={(e) => setRole(e.target.value as 'admin' | 'member')}
           options={[
-            { value: 'member', label: 'Member (Can view, add expenses & vote)' },
+            { value: 'member', label: 'Member (Can view, log expenses & split)' },
             { value: 'admin', label: 'Admin (Can edit route & manage group)' },
           ]}
         />
 
         <div>
-          <label className="block text-xs font-semibold text-[#11145A] uppercase tracking-wider mb-1.5">
-            Trip Participation Schedule
+          <label className="block text-xs font-bold text-[#0B1238] uppercase tracking-wider mb-1.5">
+            Attendance Schedule
           </label>
-          <div className="grid grid-cols-3 gap-2 p-1 bg-[#D9EEFF]/60 rounded-xl">
+          <div className="grid grid-cols-3 gap-2 p-1 bg-[#F0F8FF] rounded-xl border border-[#D4E7FA]">
             <button
               type="button"
               onClick={() => setMembershipType('full')}
-              className={`py-1.5 px-2 rounded-lg text-xs font-semibold transition-all ${
+              className={`py-1.5 px-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                 membershipType === 'full'
-                  ? 'bg-white text-[#11145A] shadow-sm'
-                  : 'text-[#172B4D]/70 hover:text-[#11145A]'
+                  ? 'bg-white text-[#0B1238] shadow-xs'
+                  : 'text-[#64748B] hover:text-[#0B1238]'
               }`}
             >
               Full Trip
@@ -126,10 +126,10 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
             <button
               type="button"
               onClick={() => setMembershipType('mid')}
-              className={`py-1.5 px-2 rounded-lg text-xs font-semibold transition-all ${
+              className={`py-1.5 px-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                 membershipType === 'mid'
-                  ? 'bg-white text-[#11145A] shadow-sm'
-                  : 'text-[#172B4D]/70 hover:text-[#11145A]'
+                  ? 'bg-white text-[#0B1238] shadow-xs'
+                  : 'text-[#64748B] hover:text-[#0B1238]'
               }`}
             >
               Mid-Trip Join
@@ -137,21 +137,21 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
             <button
               type="button"
               onClick={() => setMembershipType('early')}
-              className={`py-1.5 px-2 rounded-lg text-xs font-semibold transition-all ${
+              className={`py-1.5 px-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                 membershipType === 'early'
-                  ? 'bg-white text-[#11145A] shadow-sm'
-                  : 'text-[#172B4D]/70 hover:text-[#11145A]'
+                  ? 'bg-white text-[#0B1238] shadow-xs'
+                  : 'text-[#64748B] hover:text-[#0B1238]'
               }`}
             >
-              Early Departure
+              Early Leave
             </button>
           </div>
         </div>
 
         {membershipType === 'mid' && (
-          <div className="p-3 bg-[#F0F7FF] rounded-xl border border-[#BCDDFC] space-y-2">
-            <p className="text-xs text-[#172B4D]/80">
-              TripSplit automatically adjusts expense splits so mid-trip joiners are only allocated costs incurred after their arrival stop.
+          <div className="p-3 bg-[#F0F8FF] rounded-xl border border-[#D4E7FA] space-y-2">
+            <p className="text-xs text-[#1E293B] leading-relaxed">
+              TripSplit automatically adjusts expense calculations so mid-trip joiners are only allocated costs incurred on or after their arrival destination.
             </p>
             <Select
               label="Joining at which Stop?"
@@ -166,12 +166,12 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
         )}
 
         {membershipType === 'early' && (
-          <div className="p-3 bg-[#F0F7FF] rounded-xl border border-[#BCDDFC] space-y-2">
-            <p className="text-xs text-[#172B4D]/80">
-              TripSplit automatically stops allocating general group expenses to early leavers after their departure stop.
+          <div className="p-3 bg-[#F0F8FF] rounded-xl border border-[#D4E7FA] space-y-2">
+            <p className="text-xs text-[#1E293B] leading-relaxed">
+              TripSplit automatically halts allocation of general group costs to early leavers following their departure waypoint.
             </p>
             <Select
-              label="Leaving at which Stop?"
+              label="Departing at which Stop?"
               value={selectedLeaveStop}
               onChange={(e) => setSelectedLeaveStop(e.target.value)}
               options={stops.map((s) => ({
