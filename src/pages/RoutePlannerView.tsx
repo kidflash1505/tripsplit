@@ -10,7 +10,7 @@ import {
   CheckCircle2,
   Clock,
   Footprints,
-  Map,
+  Map as MapIcon,
   MapPin,
   Pencil,
   Plane,
@@ -206,7 +206,7 @@ export const RoutePlannerView: React.FC<RoutePlannerViewProps> = ({
         <Card className="border border-[#F28C28]/45 bg-gradient-to-br from-[#FFF4E8] via-[#FFF9F2] to-white">
           <CardContent padding="lg" className="text-center max-w-lg mx-auto space-y-4">
             <div className="w-12 h-12 rounded-2xl bg-[#FFF4E8] border border-[#F28C28]/35 text-[#B45309] flex items-center justify-center mx-auto">
-              <Map className="w-6 h-6" />
+              <MapIcon className="w-6 h-6" />
             </div>
             <div className="space-y-1.5">
               <Badge variant="orange" size="sm">
@@ -569,7 +569,7 @@ export const RoutePlannerView: React.FC<RoutePlannerViewProps> = ({
               Connected Legs
             </span>
             <span className="w-7 h-7 rounded-lg bg-[#E6F2FF] border border-[#D4E7FA] text-[#0B1238] flex items-center justify-center shrink-0">
-              <Map className="w-3.5 h-3.5" />
+              <MapIcon className="w-3.5 h-3.5" />
             </span>
           </div>
           <p className="text-2xl font-extrabold text-[#0B1238] mt-1.5 tabular-nums">
@@ -662,8 +662,8 @@ export const RoutePlannerView: React.FC<RoutePlannerViewProps> = ({
             const stayNights = getStopStayNights(stop.arrivalDate, stop.departureDate);
             const nextStop = !isLast ? orderedStops[idx + 1] : null;
             const consecutiveLeg = nextStop
-              ? consecutiveLegByPair.get(`${stop.id}:${nextStop.id}`) ?? null
-              : null;
+              ? consecutiveLegByPair.get(`${stop.id}:${nextStop.id}`)
+              : undefined;
 
             const joiningMembers = trip.members.filter(
               (m) => m.membershipStatus !== 'removed' && m.joinStopId === stop.id,

@@ -4,7 +4,7 @@ import {
   ArrowRight,
   Calendar,
   CheckCircle2,
-  Map,
+  Map as MapIcon,
   MapPin,
   Plane,
   Receipt,
@@ -355,7 +355,7 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
               type="button"
               variant="hero"
               size="sm"
-              leftIcon={<Map className="w-4 h-4 text-[#38BDF8]" />}
+              leftIcon={<MapIcon className="w-4 h-4 text-[#38BDF8]" />}
               onClick={() => onNavigate('route-planner')}
             >
               Route Planner ({orderedStops.length})
@@ -817,7 +817,7 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
             <CardHeader>
               <CardTitle className="text-base flex items-center gap-2">
                 <span className="w-7 h-7 rounded-lg bg-[#FFF4E8] border border-[#F28C28]/30 text-[#F28C28] flex items-center justify-center shrink-0">
-                  <Map className="w-4 h-4" />
+                  <MapIcon className="w-4 h-4" />
                 </span>
                 <span>Itinerary Snapshot</span>
               </CardTitle>
@@ -897,7 +897,7 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
                 className="w-full flex items-center justify-between p-3 rounded-xl bg-[#F6FAFF] border border-[#E8F2FC] hover:bg-[#E6F2FF] hover:border-[#D4E7FA] text-xs font-semibold text-[#0B1238] transition-colors"
               >
                 <span className="flex items-center gap-2.5">
-                  <Map className="w-4 h-4 text-[#0284C7]" />
+                  <MapIcon className="w-4 h-4 text-[#0284C7]" />
                   <span>Route Planner</span>
                 </span>
                 <ArrowRight className="w-3.5 h-3.5 text-[#0284C7]" />
