@@ -94,13 +94,22 @@ export function simplifyDebts(
 
   const transfers: SuggestedTransfer[] = [];
 
-  // Pass 1: Match exact opposing balances first to strictly minimize transfer edges.
+  // Pass 1: Match exact opposing balances first via O(N) amount index to strictly minimize transfer edges.
+  const creditorsByAmount = new Map<bigint, Array<{ memberId: string; remainingMinor: bigint }>>();
+  for (const creditor of creditors) {
+    const bucket = creditorsByAmount.get(creditor.remainingMinor);
+    if (bucket) {
+      bucket.push(creditor);
+    } else {
+      creditorsByAmount.set(creditor.remainingMinor, [creditor]);
+    }
+  }
+
   for (const debtor of debtors) {
     if (debtor.remainingMinor <= 0n) continue;
-    const exactCreditor = creditors.find(
-      (creditor) => creditor.remainingMinor === debtor.remainingMinor && creditor.remainingMinor > 0n,
-    );
-    if (exactCreditor) {
+    const bucket = creditorsByAmount.get(debtor.remainingMinor);
+    const exactCreditor = bucket?.shift();
+    if (exactCreditor && exactCreditor.remainingMinor > 0n) {
       const transferAmount = debtor.remainingMinor;
       transfers.push({
         id: `${debtor.memberId}->${exactCreditor.memberId}`,

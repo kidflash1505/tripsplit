@@ -13,7 +13,14 @@ export interface DestinationImageProps {
   fallbackEmoji?: string;
 }
 
-export const DestinationImage: React.FC<DestinationImageProps> = ({
+function getLocalWebpSource(src: string): string | null {
+  if (src.startsWith('/images/destinations/') && src.endsWith('.jpg')) {
+    return `${src.slice(0, -4)}.webp`;
+  }
+  return null;
+}
+
+const DestinationImageComponent: React.FC<DestinationImageProps> = ({
   coverImageUrl,
   destination,
   title,
@@ -72,10 +79,13 @@ export const DestinationImage: React.FC<DestinationImageProps> = ({
     );
   }
 
-  return (
+  const webpSrc = getLocalWebpSource(activeSrc);
+  const imgElement = (
     <img
       src={activeSrc}
       alt={alt ?? resolved.alt}
+      width={880}
+      height={550}
       loading={priority ? 'eager' : 'lazy'}
       decoding="async"
       onError={() => {
@@ -84,4 +94,17 @@ export const DestinationImage: React.FC<DestinationImageProps> = ({
       className={`w-full h-full object-cover ${className}`}
     />
   );
+
+  if (webpSrc) {
+    return (
+      <picture className="contents">
+        <source srcSet={webpSrc} type="image/webp" />
+        {imgElement}
+      </picture>
+    );
+  }
+
+  return imgElement;
 };
+
+export const DestinationImage = React.memo(DestinationImageComponent);

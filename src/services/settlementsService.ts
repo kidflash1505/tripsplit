@@ -1,10 +1,13 @@
-import { parseStrictMinorUnits } from '../lib/currency';
-import { getSupabaseClient } from '../lib/supabase';
+import { parseStrictMinorUnits } from '../lib/currency.ts';
+import {
+  getSupabaseClientOrThrow,
+  type SupabaseClientLike,
+} from '../lib/supabaseRegistry.ts';
 import type {
   CreateSettlementInput,
   SettlementRecord,
   SettlementStatus,
-} from '../types/trip';
+} from '../types/trip.ts';
 
 interface DbSettlementRow {
   id: string;
@@ -68,8 +71,11 @@ function mapSettlementError(
   return new Error(msg || fallback);
 }
 
-export async function fetchTripSettlements(tripId: string): Promise<SettlementRecord[]> {
-  const supabase = getSupabaseClient();
+export async function fetchTripSettlements(
+  tripId: string,
+  client?: SupabaseClientLike,
+): Promise<SettlementRecord[]> {
+  const supabase = getSupabaseClientOrThrow(client);
   const { data, error } = await supabase
     .from('settlements')
     .select(SETTLEMENT_SELECT_COLUMNS)
@@ -88,6 +94,7 @@ export async function createTripSettlement(
   userId: string,
   currency: string,
   input: CreateSettlementInput,
+  client?: SupabaseClientLike,
 ): Promise<string> {
   const fromMemberId = input.fromMemberId.trim();
   const toMemberId = input.toMemberId.trim();
@@ -107,7 +114,7 @@ export async function createTripSettlement(
     throw new Error('New settlements must be recorded as settled or pending.');
   }
 
-  const supabase = getSupabaseClient();
+  const supabase = getSupabaseClientOrThrow(client);
   const { data, error } = await supabase
     .from('settlements')
     .insert({
@@ -141,8 +148,9 @@ export async function updateTripSettlementStatus(
   nextStatus: 'settled' | 'cancelled',
   paymentMethod?: string,
   paymentReference?: string,
+  client?: SupabaseClientLike,
 ): Promise<void> {
-  const supabase = getSupabaseClient();
+  const supabase = getSupabaseClientOrThrow(client);
 
   const updatePayload: {
     status: 'settled' | 'cancelled';
@@ -183,6 +191,7 @@ export async function reverseTripSettlement(
   tripId: string,
   userId: string,
   original: SettlementRecord,
+  client?: SupabaseClientLike,
 ): Promise<string> {
   if (original.status !== 'settled') {
     throw new Error('Only settled payments can be reversed.');
@@ -191,7 +200,7 @@ export async function reverseTripSettlement(
     throw new Error('A reversal record cannot itself be reversed.');
   }
 
-  const supabase = getSupabaseClient();
+  const supabase = getSupabaseClientOrThrow(client);
   const { data, error } = await supabase
     .from('settlements')
     .insert({

@@ -1,7 +1,11 @@
-import { isSafeCoverImageUrl } from '../lib/destinationImages';
-import { formatInviteCode, normalizeInviteCode } from '../lib/joinRoute';
-import { isMissingRpcError, isValidIsoDate } from '../lib/routeFormatting';
-import { getSupabaseClient } from '../lib/supabase';
+import { isSafeCoverImageUrl } from '../lib/destinationImages.ts';
+import { formatInviteCode, normalizeInviteCode } from '../lib/joinRoute.ts';
+import { isMissingRpcError, isValidIsoDate } from '../lib/routeFormatting.ts';
+import {
+  getSupabaseClientOrThrow,
+  type SupabaseClientLike,
+  type SupabaseErrorLike,
+} from '../lib/supabaseRegistry.ts';
 import type {
   CreateInviteCodeInput,
   CreatedTripInviteCode,
@@ -9,15 +13,10 @@ import type {
   RedeemInviteCodeResult,
   TripInviteCodeSummary,
   TripInvitePreview,
-} from '../types/trip';
+} from '../types/trip.ts';
 
 export const INVITE_CODES_MIGRATION_MISSING_MESSAGE =
   'Trip invite codes require applying database migration 20261208000004_trip_invite_codes_and_theme_preferences.sql in Supabase first.';
-
-interface SupabaseErrorLike {
-  code?: string;
-  message?: string;
-}
 
 function mapInviteCodeError(err: SupabaseErrorLike | null | undefined, fallback: string): Error {
   const code = err?.code;
@@ -66,6 +65,7 @@ function parseInviteStatus(value: unknown): InviteCodeStatus {
 export async function createTripInviteCode(
   tripId: string,
   input: CreateInviteCodeInput,
+  client?: SupabaseClientLike,
 ): Promise<CreatedTripInviteCode> {
   if (input.expiresInHours !== null && (input.expiresInHours < 1 || input.expiresInHours > 8760)) {
     throw new Error('Expiration must be between 1 hour and 1 year, or set to never expire.');
@@ -74,7 +74,7 @@ export async function createTripInviteCode(
     throw new Error('Usage limit must be between 1 and 1,000, or left unlimited.');
   }
 
-  const supabase = getSupabaseClient();
+  const supabase = getSupabaseClientOrThrow(client);
   const { data, error } = await supabase.rpc('create_trip_invite_code', {
     p_trip_id: tripId,
     p_expires_in_hours: input.expiresInHours,
@@ -108,8 +108,11 @@ export async function createTripInviteCode(
   };
 }
 
-export async function listTripInviteCodes(tripId: string): Promise<TripInviteCodeSummary[]> {
-  const supabase = getSupabaseClient();
+export async function listTripInviteCodes(
+  tripId: string,
+  client?: SupabaseClientLike,
+): Promise<TripInviteCodeSummary[]> {
+  const supabase = getSupabaseClientOrThrow(client);
   const { data, error } = await supabase.rpc('list_trip_invite_codes', {
     p_trip_id: tripId,
   });
@@ -142,8 +145,11 @@ export async function listTripInviteCodes(tripId: string): Promise<TripInviteCod
   });
 }
 
-export async function revokeTripInviteCode(inviteCodeId: string): Promise<void> {
-  const supabase = getSupabaseClient();
+export async function revokeTripInviteCode(
+  inviteCodeId: string,
+  client?: SupabaseClientLike,
+): Promise<void> {
+  const supabase = getSupabaseClientOrThrow(client);
   const { error } = await supabase.rpc('revoke_trip_invite_code', {
     p_invite_code_id: inviteCodeId,
   });
@@ -156,7 +162,10 @@ export async function revokeTripInviteCode(inviteCodeId: string): Promise<void> 
   }
 }
 
-export async function previewTripInviteCode(code: string): Promise<TripInvitePreview> {
+export async function previewTripInviteCode(
+  code: string,
+  client?: SupabaseClientLike,
+): Promise<TripInvitePreview> {
   const normalized = normalizeInviteCode(code);
   if (!normalized) {
     return {
@@ -168,7 +177,7 @@ export async function previewTripInviteCode(code: string): Promise<TripInvitePre
     };
   }
 
-  const supabase = getSupabaseClient();
+  const supabase = getSupabaseClientOrThrow(client);
   const { data, error } = await supabase.rpc('preview_trip_invite_code', {
     p_code: normalized,
   });
@@ -219,6 +228,7 @@ export async function previewTripInviteCode(code: string): Promise<TripInvitePre
 export async function redeemTripInviteCode(
   code: string,
   options?: { joinDate?: string | null; leaveDate?: string | null },
+  client?: SupabaseClientLike,
 ): Promise<RedeemInviteCodeResult> {
   const normalized = normalizeInviteCode(code);
   if (!normalized || normalized.length < 6) {
@@ -238,7 +248,7 @@ export async function redeemTripInviteCode(
     throw new Error('Leave date cannot be earlier than join date.');
   }
 
-  const supabase = getSupabaseClient();
+  const supabase = getSupabaseClientOrThrow(client);
   const { data, error } = await supabase.rpc('redeem_trip_invite_code', {
     p_code: normalized,
     p_join_date: joinDate,

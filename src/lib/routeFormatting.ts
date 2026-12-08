@@ -55,6 +55,15 @@ export function getStopStayNights(arrivalDate: string, departureDate: string): n
   return Math.round((endMs - startMs) / 86400000);
 }
 
+export function getTripDurationDays(startDate: string, endDate: string): number {
+  const startMs = Date.parse(`${startDate}T00:00:00Z`);
+  const endMs = Date.parse(`${endDate}T00:00:00Z`);
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) {
+    return 1;
+  }
+  return Math.round((endMs - startMs) / 86400000) + 1;
+}
+
 export function formatDurationMinutes(minutes: number | null): string | null {
   if (minutes === null || !Number.isFinite(minutes) || minutes < 0) {
     return null;
@@ -161,15 +170,16 @@ export function parseDistanceKmInput(raw: string): {
   return { distanceKm: Number(scaledBigInt) / 100, error: null };
 }
 
+const DISTANCE_FORMATTER = new Intl.NumberFormat('en-US', {
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+});
+
 export function formatDistanceKm(distanceKm: number | null): string | null {
   if (distanceKm === null || !Number.isFinite(distanceKm) || distanceKm < 0) {
     return null;
   }
-  const formatted = new Intl.NumberFormat('en-US', {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
-  }).format(distanceKm);
-  return `${formatted} km`;
+  return `${DISTANCE_FORMATTER.format(distanceKm)} km`;
 }
 
 export function minorUnitsToMajorInput(
@@ -216,6 +226,24 @@ export function sortTripStops(stops: TripStop[]): TripStop[] {
       a.createdAt.localeCompare(b.createdAt) ||
       a.id.localeCompare(b.id),
   );
+}
+
+export function countConsecutiveLegs(stops: TripStop[], legs: TripLeg[]): number {
+  if (stops.length < 2 || legs.length === 0) {
+    return 0;
+  }
+  const orderedStops = sortTripStops(stops);
+  const legPairs = new Set<string>();
+  for (const leg of legs) {
+    legPairs.add(`${leg.fromStopId}->${leg.toStopId}`);
+  }
+  let count = 0;
+  for (let i = 0; i < orderedStops.length - 1; i += 1) {
+    if (legPairs.has(`${orderedStops[i].id}->${orderedStops[i + 1].id}`)) {
+      count += 1;
+    }
+  }
+  return count;
 }
 
 export function computeAffectedLegsOnInsert(

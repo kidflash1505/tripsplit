@@ -15,6 +15,10 @@ const CURRENCY_MINOR_UNIT_DIGITS: Record<string, number> = {
   OMR: 3,
 };
 
+const WHOLE_INTEGER_FORMATTER = new Intl.NumberFormat('en-US');
+const CURRENCY_DIGITS_CACHE = new Map<string, number>(Object.entries(CURRENCY_MINOR_UNIT_DIGITS));
+const CURRENCY_AFFIX_CACHE = new Map<string, { prefix: string; suffix: string }>();
+
 export function normalizeCurrencyCode(currency: string): string {
   const normalized = currency.trim().toUpperCase();
   return /^[A-Z]{3}$/.test(normalized) ? normalized : 'USD';
@@ -22,8 +26,9 @@ export function normalizeCurrencyCode(currency: string): string {
 
 export function getCurrencyMinorUnitDigits(currency: string): number {
   const code = normalizeCurrencyCode(currency);
-  if (Object.prototype.hasOwnProperty.call(CURRENCY_MINOR_UNIT_DIGITS, code)) {
-    return CURRENCY_MINOR_UNIT_DIGITS[code];
+  const cached = CURRENCY_DIGITS_CACHE.get(code);
+  if (cached !== undefined) {
+    return cached;
   }
 
   try {
@@ -31,8 +36,11 @@ export function getCurrencyMinorUnitDigits(currency: string): number {
       style: 'currency',
       currency: code,
     }).resolvedOptions();
-    return resolved.maximumFractionDigits ?? 2;
+    const digits = resolved.maximumFractionDigits ?? 2;
+    CURRENCY_DIGITS_CACHE.set(code, digits);
+    return digits;
   } catch {
+    CURRENCY_DIGITS_CACHE.set(code, 2);
     return 2;
   }
 }
@@ -163,7 +171,13 @@ function getCurrencyAffixes(
   digits: number,
 ): { prefix: string; suffix: string } {
   const code = normalizeCurrencyCode(currency);
+  const cacheKey = `${code}:${digits}`;
+  const cached = CURRENCY_AFFIX_CACHE.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
 
+  let result: { prefix: string; suffix: string };
   try {
     const parts = new Intl.NumberFormat('en-US', {
       style: 'currency',
@@ -174,32 +188,35 @@ function getCurrencyAffixes(
 
     const integerIndex = parts.findIndex((part) => part.type === 'integer');
     if (integerIndex === -1) {
-      return { prefix: `${code} `, suffix: '' };
-    }
+      result = { prefix: `${code} `, suffix: '' };
+    } else {
+      const prefix = parts
+        .slice(0, integerIndex)
+        .filter((part) => part.type !== 'minusSign' && part.type !== 'plusSign')
+        .map((part) => part.value)
+        .join('');
 
-    const prefix = parts
-      .slice(0, integerIndex)
-      .filter((part) => part.type !== 'minusSign' && part.type !== 'plusSign')
-      .map((part) => part.value)
-      .join('');
-
-    let lastNumericIndex = integerIndex;
-    for (let i = integerIndex + 1; i < parts.length; i += 1) {
-      const { type } = parts[i];
-      if (type === 'decimal' || type === 'fraction' || type === 'integer') {
-        lastNumericIndex = i;
+      let lastNumericIndex = integerIndex;
+      for (let i = integerIndex + 1; i < parts.length; i += 1) {
+        const { type } = parts[i];
+        if (type === 'decimal' || type === 'fraction' || type === 'integer') {
+          lastNumericIndex = i;
+        }
       }
+
+      const suffix = parts
+        .slice(lastNumericIndex + 1)
+        .map((part) => part.value)
+        .join('');
+
+      result = { prefix, suffix };
     }
-
-    const suffix = parts
-      .slice(lastNumericIndex + 1)
-      .map((part) => part.value)
-      .join('');
-
-    return { prefix, suffix };
   } catch {
-    return { prefix: `${code} `, suffix: '' };
+    result = { prefix: `${code} `, suffix: '' };
   }
+
+  CURRENCY_AFFIX_CACHE.set(cacheKey, result);
+  return result;
 }
 
 export function formatMinorUnitsBigInt(
@@ -219,7 +236,7 @@ export function formatMinorUnitsBigInt(
   const whole = absMinor / divisor;
   const frac = absMinor % divisor;
 
-  const formattedWhole = new Intl.NumberFormat('en-US').format(whole);
+  const formattedWhole = WHOLE_INTEGER_FORMATTER.format(whole);
   const formattedDigits =
     digits > 0 ? `${formattedWhole}.${frac.toString().padStart(digits, '0')}` : formattedWhole;
 

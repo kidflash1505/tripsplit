@@ -1,5 +1,8 @@
-import { getSupabaseClient } from '../lib/supabase';
-import type { Profile, UpdateProfileInput } from '../types/trip';
+import {
+  getSupabaseClientOrThrow,
+  type SupabaseClientLike,
+} from '../lib/supabaseRegistry.ts';
+import type { Profile, UpdateProfileInput } from '../types/trip.ts';
 
 interface DbProfileRow {
   id: string;
@@ -23,8 +26,11 @@ function mapDbProfile(row: DbProfileRow): Profile {
   };
 }
 
-export async function fetchCurrentUserProfile(userId: string): Promise<Profile | null> {
-  const supabase = getSupabaseClient();
+export async function fetchCurrentUserProfile(
+  userId: string,
+  client?: SupabaseClientLike,
+): Promise<Profile | null> {
+  const supabase = getSupabaseClientOrThrow(client);
   const { data, error } = await supabase
     .from('profiles')
     .select(PROFILE_SELECT_COLUMNS)
@@ -45,6 +51,7 @@ export async function fetchCurrentUserProfile(userId: string): Promise<Profile |
 export async function updateCurrentUserProfile(
   userId: string,
   input: UpdateProfileInput,
+  client?: SupabaseClientLike,
 ): Promise<Profile> {
   const trimmedName = input.fullName.trim();
   if (!trimmedName) {
@@ -66,7 +73,7 @@ export async function updateCurrentUserProfile(
     normalizedAvatarUrl = parsed.toString();
   }
 
-  const supabase = getSupabaseClient();
+  const supabase = getSupabaseClientOrThrow(client);
   // Only update full_name and avatar_url; email and id are immutable under DB rules.
   const { data, error } = await supabase
     .from('profiles')

@@ -1,10 +1,11 @@
+import { isValidIsoDate, sortTripStops } from './routeFormatting.ts';
 import type {
   MembershipStatus,
   TripMember,
   TripMemberRole,
   TripStop,
   UpdateMemberAttendanceInput,
-} from '../types/trip';
+} from '../types/trip.ts';
 
 const EMAIL_LOCAL_PART_PATTERN = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+$/;
 const DOMAIN_LABEL_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
@@ -63,24 +64,7 @@ export function isValidEmail(email: string): boolean {
 }
 
 export function validateIsoDate(dateStr: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
-    return false;
-  }
-  const [yearStr, monthStr, dayStr] = dateStr.split('-');
-  const year = Number(yearStr);
-  const month = Number(monthStr);
-  const day = Number(dayStr);
-
-  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) {
-    return false;
-  }
-
-  const parsed = new Date(Date.UTC(year, month - 1, day));
-  return (
-    parsed.getUTCFullYear() === year &&
-    parsed.getUTCMonth() === month - 1 &&
-    parsed.getUTCDate() === day
-  );
+  return isValidIsoDate(dateStr);
 }
 
 export function validateAttendanceWindow(
@@ -99,9 +83,7 @@ export function validateAttendanceWindow(
     return 'Leave date cannot be earlier than join date.';
   }
 
-  const orderedStops = [...stops].sort(
-    (a, b) => a.stopOrder - b.stopOrder || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
-  );
+  const orderedStops = sortTripStops(stops);
   const joinIndex = input.joinStopId
     ? orderedStops.findIndex((stop) => stop.id === input.joinStopId)
     : -1;
@@ -256,12 +238,23 @@ export interface TripMemberSummary {
 }
 
 export function summarizeTripMembers(members: TripMember[]): TripMemberSummary {
-  const activeMembers = members.filter((member) => member.membershipStatus === 'active');
-  const invitedMembers = members.filter((member) => member.membershipStatus === 'invited');
-  const removedMembers = members.filter((member) => member.membershipStatus === 'removed');
-  const activePartialCount = activeMembers.filter(
-    (member) => member.isMidTripJoiner || member.isEarlyLeaver,
-  ).length;
+  const activeMembers: TripMember[] = [];
+  const invitedMembers: TripMember[] = [];
+  const removedMembers: TripMember[] = [];
+  let activePartialCount = 0;
+
+  for (const member of members) {
+    if (member.membershipStatus === 'active') {
+      activeMembers.push(member);
+      if (member.isMidTripJoiner || member.isEarlyLeaver) {
+        activePartialCount += 1;
+      }
+    } else if (member.membershipStatus === 'invited') {
+      invitedMembers.push(member);
+    } else if (member.membershipStatus === 'removed') {
+      removedMembers.push(member);
+    }
+  }
 
   return {
     activeMembers,

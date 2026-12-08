@@ -1,23 +1,26 @@
-import { isValidReceiptUrl } from '../lib/expenseAttendance';
+import { isValidReceiptUrl } from '../lib/expenseAttendance.ts';
 import {
   EXPENSE_LEDGER_RPC_MISSING_MESSAGE,
   mapExpenseServiceError,
   validateAndMapExpenseSnapshotRows,
-} from '../lib/expenseSnapshot';
+} from '../lib/expenseSnapshot.ts';
 import {
   isValidExpenseCategory,
   isValidSplitType,
   validateExpenseSplitPayload,
-} from '../lib/expenseSplitting';
-import { isMissingRpcError, isValidIsoDate } from '../lib/routeFormatting';
-import { getSupabaseClient } from '../lib/supabase';
+} from '../lib/expenseSplitting.ts';
+import { isMissingRpcError, isValidIsoDate } from '../lib/routeFormatting.ts';
+import {
+  getSupabaseClientOrThrow,
+  type SupabaseClientLike,
+} from '../lib/supabaseRegistry.ts';
 import type {
   CreateExpenseInput,
   ExpenseCategory,
   ExpenseWithParticipants,
   SplitType,
   UpdateExpenseInput,
-} from '../types/trip';
+} from '../types/trip.ts';
 
 function validateAndNormalizeExpenseInput(input: CreateExpenseInput): {
   title: string;
@@ -88,8 +91,11 @@ function validateAndNormalizeExpenseInput(input: CreateExpenseInput): {
   };
 }
 
-export async function fetchTripExpenses(tripId: string): Promise<ExpenseWithParticipants[]> {
-  const supabase = getSupabaseClient();
+export async function fetchTripExpenses(
+  tripId: string,
+  client?: SupabaseClientLike,
+): Promise<ExpenseWithParticipants[]> {
+  const supabase = getSupabaseClientOrThrow(client);
   const { data, error } = await supabase.rpc('get_trip_expenses_with_participants', {
     p_trip_id: tripId,
   });
@@ -107,9 +113,10 @@ export async function fetchTripExpenses(tripId: string): Promise<ExpenseWithPart
 export async function createTripExpense(
   tripId: string,
   input: CreateExpenseInput,
+  client?: SupabaseClientLike,
 ): Promise<string> {
   const normalized = validateAndNormalizeExpenseInput(input);
-  const supabase = getSupabaseClient();
+  const supabase = getSupabaseClientOrThrow(client);
   const useV2 = Boolean(input.isAdvance || input.adminAttendanceOverride);
 
   const { data, error } = useV2
@@ -161,9 +168,10 @@ export async function createTripExpense(
 export async function updateTripExpense(
   expenseId: string,
   input: UpdateExpenseInput,
+  client?: SupabaseClientLike,
 ): Promise<string> {
   const normalized = validateAndNormalizeExpenseInput(input);
-  const supabase = getSupabaseClient();
+  const supabase = getSupabaseClientOrThrow(client);
   const wantsV2Flag = Boolean(input.isAdvance || input.adminAttendanceOverride);
   const tryV2 =
     input.isAdvance !== undefined || input.adminAttendanceOverride !== undefined;
@@ -252,8 +260,12 @@ export async function updateTripExpense(
   return data;
 }
 
-export async function deleteTripExpense(tripId: string, expenseId: string): Promise<void> {
-  const supabase = getSupabaseClient();
+export async function deleteTripExpense(
+  tripId: string,
+  expenseId: string,
+  client?: SupabaseClientLike,
+): Promise<void> {
+  const supabase = getSupabaseClientOrThrow(client);
   const { data, error } = await supabase
     .from('expenses')
     .delete()

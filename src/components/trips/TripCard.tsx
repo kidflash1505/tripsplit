@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { ArrowRight, Calendar, MapPin, Users, Wallet } from 'lucide-react';
 import { Avatar } from '../ui/Avatar';
 import { Badge } from '../ui/Badge';
 import { DestinationImage } from '../ui/DestinationImage';
 import { formatMinorUnits } from '../../lib/currency';
 import { summarizeTripMembers } from '../../lib/memberRules';
+import { getTripDurationDays } from '../../lib/routeFormatting';
 import { isUpcomingTrip } from '../../lib/tripDiscovery';
 import type { Trip } from '../../types/trip';
 
@@ -21,22 +22,13 @@ function getStatusBadgeVariant(status: Trip['status']): 'green' | 'orange' | 'ne
   return 'neutral';
 }
 
-function getTripDurationDays(startDate: string, endDate: string): number {
-  const startMs = Date.parse(`${startDate}T00:00:00Z`);
-  const endMs = Date.parse(`${endDate}T00:00:00Z`);
-  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) {
-    return 1;
-  }
-  return Math.round((endMs - startMs) / 86400000) + 1;
-}
-
-export const TripCard: React.FC<TripCardProps> = ({
+const TripCardComponent: React.FC<TripCardProps> = ({
   trip,
   todayIso,
   isSelected = false,
   onOpenTrip,
 }) => {
-  const summary = summarizeTripMembers(trip.members);
+  const summary = useMemo(() => summarizeTripMembers(trip.members), [trip.members]);
   const rosterForAvatars =
     summary.activeMembers.length > 0 ? summary.activeMembers : summary.invitedMembers;
   const visibleAvatars = rosterForAvatars.slice(0, 4);
@@ -190,3 +182,5 @@ export const TripCard: React.FC<TripCardProps> = ({
     </article>
   );
 };
+
+export const TripCard = React.memo(TripCardComponent);

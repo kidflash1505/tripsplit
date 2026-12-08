@@ -1,24 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { AlertCircle, Loader2, Plane, X } from 'lucide-react';
 import { Sidebar } from './components/navigation/Sidebar';
 import { Header } from './components/navigation/Header';
 import { MobileNav } from './components/navigation/MobileNav';
-import { DashboardView } from './pages/DashboardView';
-import { MyTripsView } from './pages/MyTripsView';
-import { TripOverviewView } from './pages/TripOverviewView';
-import { RoutePlannerView } from './pages/RoutePlannerView';
-import { ExpensesView } from './pages/ExpensesView';
-import { LiveBalancesView } from './pages/LiveBalancesView';
-import { AnalyticsSettlementView } from './pages/AnalyticsSettlementView';
-import { AppearanceSettingsView } from './pages/AppearanceSettingsView';
-import { AuthView } from './pages/AuthView';
-import { DemoWorkspaceView } from './pages/DemoWorkspaceView';
-import { JoinTripView } from './pages/JoinTripView';
-import { CreateTripModal } from './components/modals/CreateTripModal';
-import { EditProfileModal } from './components/modals/EditProfileModal';
-import { JoinTripModal } from './components/modals/JoinTripModal';
 import { Button } from './components/ui/Button';
+import { LoadingState } from './components/ui/LoadingState';
 import { useAuth } from './context/AuthContext';
 import { useTheme } from './context/ThemeContext';
 import { useTripExpenses } from './hooks/useTripExpenses';
@@ -32,7 +19,7 @@ import {
   extractJoinCodeFromLocation,
   readPendingJoinCode,
 } from './lib/joinRoute';
-import { sortTripStops } from './lib/routeFormatting';
+import { countConsecutiveLegs } from './lib/routeFormatting';
 import type {
   CreateExpenseInput,
   CreateSettlementInput,
@@ -40,13 +27,55 @@ import type {
   NavigationPage,
   Trip,
   TripInvitePreview,
-  TripLeg,
-  TripStop,
   TripStatus,
   UpdateExpenseInput,
   UpdateProfileInput,
   UpdateTripInput,
 } from './types/trip';
+
+// Route-level and modal-level code splitting for faster initial page load.
+const DashboardView = lazy(() =>
+  import('./pages/DashboardView').then((m) => ({ default: m.DashboardView })),
+);
+const MyTripsView = lazy(() =>
+  import('./pages/MyTripsView').then((m) => ({ default: m.MyTripsView })),
+);
+const TripOverviewView = lazy(() =>
+  import('./pages/TripOverviewView').then((m) => ({ default: m.TripOverviewView })),
+);
+const RoutePlannerView = lazy(() =>
+  import('./pages/RoutePlannerView').then((m) => ({ default: m.RoutePlannerView })),
+);
+const ExpensesView = lazy(() =>
+  import('./pages/ExpensesView').then((m) => ({ default: m.ExpensesView })),
+);
+const LiveBalancesView = lazy(() =>
+  import('./pages/LiveBalancesView').then((m) => ({ default: m.LiveBalancesView })),
+);
+const AnalyticsSettlementView = lazy(() =>
+  import('./pages/AnalyticsSettlementView').then((m) => ({ default: m.AnalyticsSettlementView })),
+);
+const AppearanceSettingsView = lazy(() =>
+  import('./pages/AppearanceSettingsView').then((m) => ({ default: m.AppearanceSettingsView })),
+);
+const AuthView = lazy(() =>
+  import('./pages/AuthView').then((m) => ({ default: m.AuthView })),
+);
+const DemoWorkspaceView = lazy(() =>
+  import('./pages/DemoWorkspaceView').then((m) => ({ default: m.DemoWorkspaceView })),
+);
+const JoinTripView = lazy(() =>
+  import('./pages/JoinTripView').then((m) => ({ default: m.JoinTripView })),
+);
+const CreateTripModal = lazy(() =>
+  import('./components/modals/CreateTripModal').then((m) => ({ default: m.CreateTripModal })),
+);
+const EditProfileModal = lazy(() =>
+  import('./components/modals/EditProfileModal').then((m) => ({ default: m.EditProfileModal })),
+);
+const JoinTripModal = lazy(() =>
+  import('./components/modals/JoinTripModal').then((m) => ({ default: m.JoinTripModal })),
+);
 
 interface TripSplitWorkspaceProps {
   user: User;
@@ -57,19 +86,6 @@ interface TripSplitWorkspaceProps {
   requestedTripId?: string | null;
   onConsumeRequestedTrip?: () => void;
   onOpenDemo?: () => void;
-}
-
-function countConsecutiveLegs(stops: TripStop[], legs: TripLeg[]): number {
-  const orderedStops = sortTripStops(stops);
-  let count = 0;
-  for (let i = 0; i < orderedStops.length - 1; i += 1) {
-    const fromStop = orderedStops[i];
-    const toStop = orderedStops[i + 1];
-    if (legs.some((leg) => leg.fromStopId === fromStop.id && leg.toStopId === toStop.id)) {
-      count += 1;
-    }
-  }
-  return count;
 }
 
 function getFallbackUserDisplayInfo(user: User): {
@@ -86,6 +102,15 @@ function getFallbackUserDisplayInfo(user: User): {
   const displayName = metaFullName || metaName || emailLocalPart || 'TripSplit Traveler';
   return { displayName, email };
 }
+
+const FullScreenRouteFallback: React.FC = () => (
+  <div className="min-h-screen bg-canvas text-ink flex items-center justify-center p-6 antialiased font-sans">
+    <div className="flex items-center gap-2.5 text-xs font-semibold text-brand">
+      <Loader2 className="w-4 h-4 animate-spin text-accent" />
+      <span>Loading TripSplit...</span>
+    </div>
+  </div>
+);
 
 function TripSplitWorkspace({
   user,
@@ -123,7 +148,49 @@ function TripSplitWorkspace({
     updateProfile,
   } = useTripsWorkspace(user);
 
-  const fallbackUserInfo = getFallbackUserDisplayInfo(user);
+  // Lazy-activate heavy financial queries & realtime subscriptions only once a financial tab is opened for the active trip.
+  const [activatedSlices, setActivatedSlices] = useState<{
+    tripId: string | null;
+    expenses: boolean;
+    settlements: boolean;
+  }>({
+    tripId: null,
+    expenses: false,
+    settlements: false,
+  });
+
+  const activeTripId = activeTrip?.id ?? null;
+
+  useEffect(() => {
+    const needsExpenses =
+      currentPage === 'expenses' ||
+      currentPage === 'live-balances' ||
+      currentPage === 'analytics-settlement';
+    const needsSettlements =
+      currentPage === 'live-balances' || currentPage === 'analytics-settlement';
+
+    setActivatedSlices((prev) => {
+      if (prev.tripId !== activeTripId) {
+        return {
+          tripId: activeTripId,
+          expenses: needsExpenses,
+          settlements: needsSettlements,
+        };
+      }
+      const nextExpenses = prev.expenses || needsExpenses;
+      const nextSettlements = prev.settlements || needsSettlements;
+      if (nextExpenses === prev.expenses && nextSettlements === prev.settlements) {
+        return prev;
+      }
+      return {
+        tripId: activeTripId,
+        expenses: nextExpenses,
+        settlements: nextSettlements,
+      };
+    });
+  }, [activeTripId, currentPage]);
+
+  const fallbackUserInfo = useMemo(() => getFallbackUserDisplayInfo(user), [user]);
   const displayName = profile?.fullName?.trim() || fallbackUserInfo.displayName;
   const email = profile?.email ?? fallbackUserInfo.email;
   const avatarUrl = profile?.avatarUrl ?? null;
@@ -131,6 +198,17 @@ function TripSplitWorkspace({
   const canReadActiveRoute = Boolean(
     activeTrip && activeTrip.currentUserMembershipStatus === 'active',
   );
+  const shouldLoadExpenses =
+    canReadActiveRoute &&
+    (currentPage === 'expenses' ||
+      currentPage === 'live-balances' ||
+      currentPage === 'analytics-settlement' ||
+      (activatedSlices.tripId === activeTripId && activatedSlices.expenses));
+  const shouldLoadSettlements =
+    canReadActiveRoute &&
+    (currentPage === 'live-balances' ||
+      currentPage === 'analytics-settlement' ||
+      (activatedSlices.tripId === activeTripId && activatedSlices.settlements));
 
   const refreshTripsSilently = useCallback(
     () => refreshTrips({ silent: true }),
@@ -151,7 +229,7 @@ function TripSplitWorkspace({
     saveLeg,
     removeLeg,
   } = useTripRoute({
-    tripId: activeTrip?.id ?? null,
+    tripId: activeTripId,
     canReadRoute: canReadActiveRoute,
     userId: user.id,
     onMembersMaybeChanged: refreshTripsSilently,
@@ -185,8 +263,8 @@ function TripSplitWorkspace({
     editExpense,
     removeExpense,
   } = useTripExpenses({
-    tripId: activeTrip?.id ?? null,
-    canReadExpenses: canReadActiveRoute,
+    tripId: activeTripId,
+    canReadExpenses: shouldLoadExpenses,
   });
 
   const {
@@ -199,11 +277,16 @@ function TripSplitWorkspace({
     updateSettlementStatus,
     reverseSettlement,
   } = useTripSettlements({
-    tripId: activeTrip?.id ?? null,
+    tripId: activeTripId,
     currency: activeTrip?.currency ?? null,
     userId: user.id,
-    canReadSettlements: canReadActiveRoute,
+    canReadSettlements: shouldLoadSettlements,
   });
+
+  const consecutiveLegsCount = useMemo(
+    () => countConsecutiveLegs(stops, legs),
+    [stops, legs],
+  );
 
   useEffect(() => {
     if (!requestedTripId) {
@@ -231,6 +314,16 @@ function TripSplitWorkspace({
     [],
   );
 
+  const handleOpenCreateTripDefault = useCallback(
+    () => handleOpenCreateTrip(null),
+    [handleOpenCreateTrip],
+  );
+
+  const handleOpenJoinTrip = useCallback(() => setIsJoinTripOpen(true), []);
+  const handleCloseJoinTrip = useCallback(() => setIsJoinTripOpen(false), []);
+  const handleOpenEditProfile = useCallback(() => setIsEditProfileOpen(true), []);
+  const handleCloseEditProfile = useCallback(() => setIsEditProfileOpen(false), []);
+
   const handleOpenEditTrip = useCallback((tripToEdit: Trip) => {
     setEditingTrip(tripToEdit);
     setCreateTripPreset(null);
@@ -243,19 +336,25 @@ function TripSplitWorkspace({
     setCreateTripPreset(null);
   }, []);
 
-  const handleCreateTrip = async (input: CreateTripInput) => {
-    const createdTrip = await createNewTrip(input);
-    if (createdTrip) {
-      setCurrentPage('trip-overview');
-    }
-  };
+  const handleCreateTrip = useCallback(
+    async (input: CreateTripInput) => {
+      const createdTrip = await createNewTrip(input);
+      if (createdTrip) {
+        setCurrentPage('trip-overview');
+      }
+    },
+    [createNewTrip],
+  );
 
-  const handleUpdateTrip = async (tripId: string, input: UpdateTripInput) => {
-    const updatedTrip = await editTrip(tripId, input);
-    if (updatedTrip) {
-      setCurrentPage('trip-overview');
-    }
-  };
+  const handleUpdateTrip = useCallback(
+    async (tripId: string, input: UpdateTripInput) => {
+      const updatedTrip = await editTrip(tripId, input);
+      if (updatedTrip) {
+        setCurrentPage('trip-overview');
+      }
+    },
+    [editTrip],
+  );
 
   const handleJoinedViaModal = useCallback(
     async (tripId: string) => {
@@ -265,9 +364,12 @@ function TripSplitWorkspace({
     [refreshTrips],
   );
 
-  const handleSaveProfile = async (input: UpdateProfileInput) => {
-    await updateProfile(input);
-  };
+  const handleSaveProfile = useCallback(
+    async (input: UpdateProfileInput) => {
+      await updateProfile(input);
+    },
+    [updateProfile],
+  );
 
   const handleCreateExpense = useCallback(
     async (input: CreateExpenseInput) => {
@@ -311,6 +413,33 @@ function TripSplitWorkspace({
     [setTripStatus],
   );
 
+  const handleRetryWorkspace = useCallback(() => {
+    void retryAll();
+  }, [retryAll]);
+
+  const handleRetryRoute = useCallback(() => {
+    void refreshRoute();
+  }, [refreshRoute]);
+
+  const handleRetryExpenses = useCallback(() => {
+    void refreshExpenses();
+  }, [refreshExpenses]);
+
+  const handleRetryFinancialViews = useCallback(() => {
+    if (tripsError || !activeTrip) {
+      void refreshTrips();
+    }
+    if (expensesError) {
+      void refreshExpenses();
+    }
+    if (settlementsError) {
+      void refreshSettlements();
+    }
+    if (!tripsError && !expensesError && !settlementsError) {
+      void Promise.all([refreshExpenses(), refreshSettlements()]);
+    }
+  }, [tripsError, expensesError, settlementsError, activeTrip, refreshTrips, refreshExpenses, refreshSettlements]);
+
   return (
     <div className="min-h-screen bg-canvas text-ink flex flex-col lg:flex-row antialiased font-sans">
       {/* Desktop Sidebar */}
@@ -321,13 +450,13 @@ function TripSplitWorkspace({
         trips={trips}
         isTripsLoading={isTripsLoading}
         onSelectTrip={selectTrip}
-        onOpenCreateTrip={() => handleOpenCreateTrip()}
-        onOpenJoinTrip={() => setIsJoinTripOpen(true)}
+        onOpenCreateTrip={handleOpenCreateTripDefault}
+        onOpenJoinTrip={handleOpenJoinTrip}
         onOpenDemo={onOpenDemo}
         userDisplayName={displayName}
         userEmail={email}
         userAvatarUrl={avatarUrl}
-        onOpenEditProfile={() => setIsEditProfileOpen(true)}
+        onOpenEditProfile={handleOpenEditProfile}
         onSignOut={onSignOut}
         isSigningOut={isSigningOut}
       />
@@ -342,13 +471,13 @@ function TripSplitWorkspace({
           trips={trips}
           isTripsLoading={isTripsLoading}
           onSelectTrip={selectTrip}
-          onOpenCreateTrip={() => handleOpenCreateTrip()}
-          onOpenJoinTrip={() => setIsJoinTripOpen(true)}
+          onOpenCreateTrip={handleOpenCreateTripDefault}
+          onOpenJoinTrip={handleOpenJoinTrip}
           onOpenDemo={onOpenDemo}
           userDisplayName={displayName}
           userEmail={email}
           userAvatarUrl={avatarUrl}
-          onOpenEditProfile={() => setIsEditProfileOpen(true)}
+          onOpenEditProfile={handleOpenEditProfile}
           onSignOut={onSignOut}
           isSigningOut={isSigningOut}
         />
@@ -359,9 +488,9 @@ function TripSplitWorkspace({
           activeTrip={activeTrip}
           onNavigate={setCurrentPage}
           onOpenDemo={onOpenDemo}
-          onOpenJoinTrip={() => setIsJoinTripOpen(true)}
-          onOpenCreateTrip={() => handleOpenCreateTrip()}
-          onOpenEditProfile={() => setIsEditProfileOpen(true)}
+          onOpenJoinTrip={handleOpenJoinTrip}
+          onOpenCreateTrip={handleOpenCreateTripDefault}
+          onOpenEditProfile={handleOpenEditProfile}
           onSignOut={onSignOut}
           isSigningOut={isSigningOut}
         />
@@ -412,200 +541,206 @@ function TripSplitWorkspace({
                 <AlertCircle className="w-4 h-4 text-negative shrink-0" />
                 <span>Failed to refresh trips: {tripsError}</span>
               </div>
-              <Button variant="outline" size="sm" onClick={() => void retryAll()}>
+              <Button variant="outline" size="sm" onClick={handleRetryWorkspace}>
                 Retry
               </Button>
             </div>
           )}
 
-          {currentPage === 'dashboard' && (
-            <DashboardView
-              profileName={displayName}
-              trips={trips}
-              activeTrip={activeTrip}
-              activeTripStopsCount={canReadActiveRoute ? stops.length : 0}
-              isLoading={isTripsLoading}
-              error={tripsError}
-              acceptingTripId={acceptingTripId}
-              onRetry={() => void retryAll()}
-              onNavigate={setCurrentPage}
-              onSelectTrip={selectTrip}
-              onOpenCreateTrip={() => handleOpenCreateTrip()}
-              onOpenJoinTrip={() => setIsJoinTripOpen(true)}
-              onStartTripFromDestination={(preset) => handleOpenCreateTrip(preset)}
-              onAcceptInvite={acceptInvite}
-            />
-          )}
+          <Suspense fallback={<LoadingState count={3} type="card" />}>
+            {currentPage === 'dashboard' && (
+              <DashboardView
+                profileName={displayName}
+                trips={trips}
+                activeTrip={activeTrip}
+                activeTripStopsCount={canReadActiveRoute ? stops.length : 0}
+                isLoading={isTripsLoading}
+                error={tripsError}
+                acceptingTripId={acceptingTripId}
+                onRetry={handleRetryWorkspace}
+                onNavigate={setCurrentPage}
+                onSelectTrip={selectTrip}
+                onOpenCreateTrip={handleOpenCreateTripDefault}
+                onOpenJoinTrip={handleOpenJoinTrip}
+                onStartTripFromDestination={handleOpenCreateTrip}
+                onAcceptInvite={acceptInvite}
+              />
+            )}
 
-          {currentPage === 'my-trips' && (
-            <MyTripsView
-              trips={trips}
-              activeTripId={activeTrip?.id ?? null}
-              isLoading={isTripsLoading}
-              error={tripsError}
-              acceptingTripId={acceptingTripId}
-              onRetry={() => void retryAll()}
-              onSelectTrip={selectTrip}
-              onNavigate={setCurrentPage}
-              onOpenCreateTrip={() => handleOpenCreateTrip()}
-              onOpenJoinTrip={() => setIsJoinTripOpen(true)}
-              onAcceptInvite={acceptInvite}
-            />
-          )}
+            {currentPage === 'my-trips' && (
+              <MyTripsView
+                trips={trips}
+                activeTripId={activeTripId}
+                isLoading={isTripsLoading}
+                error={tripsError}
+                acceptingTripId={acceptingTripId}
+                onRetry={handleRetryWorkspace}
+                onSelectTrip={selectTrip}
+                onNavigate={setCurrentPage}
+                onOpenCreateTrip={handleOpenCreateTripDefault}
+                onOpenJoinTrip={handleOpenJoinTrip}
+                onAcceptInvite={acceptInvite}
+              />
+            )}
 
-          {currentPage === 'trip-overview' && (
-            <TripOverviewView
-              trip={activeTrip}
-              currentUserId={user.id}
-              currentUserEmail={email}
-              stops={stops}
-              legsCount={countConsecutiveLegs(stops, legs)}
-              isStopsLoading={isRouteLoading}
-              isLoading={isTripsLoading}
-              error={tripsError}
-              isMemberMutating={isMemberMutating}
-              busyMemberId={busyMemberId}
-              acceptingTripId={acceptingTripId}
-              onRetry={() => void retryAll()}
-              onNavigate={setCurrentPage}
-              onOpenCreateTrip={() => handleOpenCreateTrip()}
-              onOpenEditTrip={handleOpenEditTrip}
-              onInviteMember={inviteMember}
-              onAcceptInvite={acceptInvite}
-              onChangeMemberRole={changeMemberRole}
-              onUpdateMemberAttendance={updateMemberAttendance}
-              onRemoveMember={removeMember}
-              onReinstateMember={reinstateMember}
-              onLeaveTrip={leaveCurrentTrip}
-            />
-          )}
+            {currentPage === 'trip-overview' && (
+              <TripOverviewView
+                trip={activeTrip}
+                currentUserId={user.id}
+                currentUserEmail={email}
+                stops={stops}
+                legsCount={consecutiveLegsCount}
+                isStopsLoading={isRouteLoading}
+                isLoading={isTripsLoading}
+                error={tripsError}
+                isMemberMutating={isMemberMutating}
+                busyMemberId={busyMemberId}
+                acceptingTripId={acceptingTripId}
+                onRetry={handleRetryWorkspace}
+                onNavigate={setCurrentPage}
+                onOpenCreateTrip={handleOpenCreateTripDefault}
+                onOpenEditTrip={handleOpenEditTrip}
+                onInviteMember={inviteMember}
+                onAcceptInvite={acceptInvite}
+                onChangeMemberRole={changeMemberRole}
+                onUpdateMemberAttendance={updateMemberAttendance}
+                onRemoveMember={removeMember}
+                onReinstateMember={reinstateMember}
+                onLeaveTrip={leaveCurrentTrip}
+              />
+            )}
 
-          {currentPage === 'route-planner' && (
-            <RoutePlannerView
-              trip={activeTrip}
-              stops={stops}
-              legs={legs}
-              isTripLoading={isTripsLoading}
-              tripError={tripsError}
-              isRouteLoading={isRouteLoading}
-              routeError={routeError}
-              isRouteMutating={isRouteMutating}
-              acceptingTripId={acceptingTripId}
-              onRetryTrip={() => void retryAll()}
-              onRetryRoute={() => void refreshRoute()}
-              onOpenCreateTrip={() => handleOpenCreateTrip()}
-              onNavigate={setCurrentPage}
-              onAcceptInvite={acceptInvite}
-              onAddStop={addStop}
-              onEditStop={editStop}
-              onDeleteStop={removeStop}
-              onReorderStops={reorderStops}
-              onSaveLeg={saveLeg}
-              onDeleteLeg={removeLeg}
-            />
-          )}
+            {currentPage === 'route-planner' && (
+              <RoutePlannerView
+                trip={activeTrip}
+                stops={stops}
+                legs={legs}
+                isTripLoading={isTripsLoading}
+                tripError={tripsError}
+                isRouteLoading={isRouteLoading}
+                routeError={routeError}
+                isRouteMutating={isRouteMutating}
+                acceptingTripId={acceptingTripId}
+                onRetryTrip={handleRetryWorkspace}
+                onRetryRoute={handleRetryRoute}
+                onOpenCreateTrip={handleOpenCreateTripDefault}
+                onNavigate={setCurrentPage}
+                onAcceptInvite={acceptInvite}
+                onAddStop={addStop}
+                onEditStop={editStop}
+                onDeleteStop={removeStop}
+                onReorderStops={reorderStops}
+                onSaveLeg={saveLeg}
+                onDeleteLeg={removeLeg}
+              />
+            )}
 
-          {currentPage === 'expenses' && (
-            <ExpensesView
-              trip={activeTrip}
-              currentUserId={user.id}
-              stops={stops}
-              expenses={expenses}
-              isTripLoading={isTripsLoading}
-              tripError={tripsError}
-              isRouteLoading={isRouteLoading}
-              routeError={routeError}
-              isExpensesLoading={isExpensesLoading}
-              expensesError={expensesError}
-              isExpenseMutating={isExpenseMutating}
-              acceptingTripId={acceptingTripId}
-              onRetryTrip={() => void retryAll()}
-              onRetryRoute={() => void refreshRoute()}
-              onRetryExpenses={() => void refreshExpenses()}
-              onOpenCreateTrip={() => handleOpenCreateTrip()}
-              onNavigate={setCurrentPage}
-              onAcceptInvite={acceptInvite}
-              onCreateExpense={handleCreateExpense}
-              onUpdateExpense={handleUpdateExpense}
-              onDeleteExpense={removeExpense}
-            />
-          )}
+            {currentPage === 'expenses' && (
+              <ExpensesView
+                trip={activeTrip}
+                currentUserId={user.id}
+                stops={stops}
+                expenses={expenses}
+                isTripLoading={isTripsLoading}
+                tripError={tripsError}
+                isRouteLoading={isRouteLoading}
+                routeError={routeError}
+                isExpensesLoading={isExpensesLoading}
+                expensesError={expensesError}
+                isExpenseMutating={isExpenseMutating}
+                acceptingTripId={acceptingTripId}
+                onRetryTrip={handleRetryWorkspace}
+                onRetryRoute={handleRetryRoute}
+                onRetryExpenses={handleRetryExpenses}
+                onOpenCreateTrip={handleOpenCreateTripDefault}
+                onNavigate={setCurrentPage}
+                onAcceptInvite={acceptInvite}
+                onCreateExpense={handleCreateExpense}
+                onUpdateExpense={handleUpdateExpense}
+                onDeleteExpense={removeExpense}
+              />
+            )}
 
-          {currentPage === 'live-balances' && (
-            <LiveBalancesView
-              trip={activeTrip}
-              currentUserId={user.id}
-              expenses={expenses}
-              settlements={settlements}
-              isLoading={isTripsLoading || isExpensesLoading || isSettlementsLoading}
-              error={tripsError ?? expensesError ?? settlementsError}
-              isMutating={isSettlementMutating}
-              acceptingTripId={acceptingTripId}
-              onRetry={() => {
-                void retryAll();
-                void refreshExpenses();
-                void refreshSettlements();
-              }}
-              onOpenCreateTrip={() => handleOpenCreateTrip()}
-              onNavigate={setCurrentPage}
-              onAcceptInvite={acceptInvite}
-              onRecordSettlement={handleRecordSettlement}
-            />
-          )}
+            {currentPage === 'live-balances' && (
+              <LiveBalancesView
+                trip={activeTrip}
+                currentUserId={user.id}
+                expenses={expenses}
+                settlements={settlements}
+                isLoading={isTripsLoading || isExpensesLoading || isSettlementsLoading}
+                error={tripsError ?? expensesError ?? settlementsError}
+                isMutating={isSettlementMutating}
+                acceptingTripId={acceptingTripId}
+                onRetry={handleRetryFinancialViews}
+                onOpenCreateTrip={handleOpenCreateTripDefault}
+                onNavigate={setCurrentPage}
+                onAcceptInvite={acceptInvite}
+                onRecordSettlement={handleRecordSettlement}
+              />
+            )}
 
-          {currentPage === 'analytics-settlement' && (
-            <AnalyticsSettlementView
-              trip={activeTrip}
-              currentUserId={user.id}
-              expenses={expenses}
-              settlements={settlements}
-              isLoading={isTripsLoading || isExpensesLoading || isSettlementsLoading}
-              error={tripsError ?? expensesError ?? settlementsError}
-              isMutating={isSettlementMutating}
-              acceptingTripId={acceptingTripId}
-              onRetry={() => {
-                void retryAll();
-                void refreshExpenses();
-                void refreshSettlements();
-              }}
-              onOpenCreateTrip={() => handleOpenCreateTrip()}
-              onNavigate={setCurrentPage}
-              onAcceptInvite={acceptInvite}
-              onRecordSettlement={handleRecordSettlement}
-              onUpdateSettlementStatus={handleUpdateSettlementStatus}
-              onReverseSettlement={handleReverseSettlement}
-              onUpdateTripStatus={handleUpdateTripStatus}
-            />
-          )}
+            {currentPage === 'analytics-settlement' && (
+              <AnalyticsSettlementView
+                trip={activeTrip}
+                currentUserId={user.id}
+                expenses={expenses}
+                settlements={settlements}
+                isLoading={isTripsLoading || isExpensesLoading || isSettlementsLoading}
+                error={tripsError ?? expensesError ?? settlementsError}
+                isMutating={isSettlementMutating}
+                acceptingTripId={acceptingTripId}
+                onRetry={handleRetryFinancialViews}
+                onOpenCreateTrip={handleOpenCreateTripDefault}
+                onNavigate={setCurrentPage}
+                onAcceptInvite={acceptInvite}
+                onRecordSettlement={handleRecordSettlement}
+                onUpdateSettlementStatus={handleUpdateSettlementStatus}
+                onReverseSettlement={handleReverseSettlement}
+                onUpdateTripStatus={handleUpdateTripStatus}
+              />
+            )}
 
-          {currentPage === 'settings' && <AppearanceSettingsView />}
+            {currentPage === 'settings' && <AppearanceSettingsView />}
+          </Suspense>
         </main>
       </div>
 
-      {/* Interactive Modals */}
-      <CreateTripModal
-        isOpen={isCreateTripOpen}
-        onClose={handleCloseCreateOrEditTrip}
-        editingTrip={editingTrip}
-        initialPreset={createTripPreset}
-        onCreateTrip={handleCreateTrip}
-        onUpdateTrip={handleUpdateTrip}
-      />
+      {/* Lazily Mounted Modals */}
+      {isCreateTripOpen && (
+        <Suspense fallback={null}>
+          <CreateTripModal
+            isOpen={isCreateTripOpen}
+            onClose={handleCloseCreateOrEditTrip}
+            editingTrip={editingTrip}
+            initialPreset={createTripPreset}
+            onCreateTrip={handleCreateTrip}
+            onUpdateTrip={handleUpdateTrip}
+          />
+        </Suspense>
+      )}
 
-      <JoinTripModal
-        isOpen={isJoinTripOpen}
-        onClose={() => setIsJoinTripOpen(false)}
-        onJoinedTrip={handleJoinedViaModal}
-      />
+      {isJoinTripOpen && (
+        <Suspense fallback={null}>
+          <JoinTripModal
+            isOpen={isJoinTripOpen}
+            onClose={handleCloseJoinTrip}
+            onJoinedTrip={handleJoinedViaModal}
+          />
+        </Suspense>
+      )}
 
-      <EditProfileModal
-        isOpen={isEditProfileOpen}
-        onClose={() => setIsEditProfileOpen(false)}
-        profile={profile}
-        fallbackName={fallbackUserInfo.displayName}
-        fallbackEmail={fallbackUserInfo.email}
-        onSaveProfile={handleSaveProfile}
-      />
+      {isEditProfileOpen && (
+        <Suspense fallback={null}>
+          <EditProfileModal
+            isOpen={isEditProfileOpen}
+            onClose={handleCloseEditProfile}
+            profile={profile}
+            fallbackName={fallbackUserInfo.displayName}
+            fallbackEmail={fallbackUserInfo.email}
+            onSaveProfile={handleSaveProfile}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }
@@ -686,7 +821,7 @@ export default function App() {
     }
   }, []);
 
-  const handleSignOut = async () => {
+  const handleSignOut = useCallback(async () => {
     setIsSigningOut(true);
     setSignOutError(null);
     try {
@@ -701,7 +836,9 @@ export default function App() {
     } finally {
       setIsSigningOut(false);
     }
-  };
+  }, [signOut]);
+
+  const handleDismissSignOutError = useCallback(() => setSignOutError(null), []);
 
   const handleDismissJoinRoute = useCallback(() => {
     clearPendingJoinCode();
@@ -734,10 +871,12 @@ export default function App() {
 
   if (isDemoMode) {
     return (
-      <DemoWorkspaceView
-        onExitDemo={handleExitDemo}
-        isAuthenticated={Boolean(session && user)}
-      />
+      <Suspense fallback={<FullScreenRouteFallback />}>
+        <DemoWorkspaceView
+          onExitDemo={handleExitDemo}
+          isAuthenticated={Boolean(session && user)}
+        />
+      </Suspense>
     );
   }
 
@@ -765,31 +904,39 @@ export default function App() {
 
   if (activeJoinCode && (!session || !user) && authRequestForJoin) {
     return (
-      <AuthView
-        initialMode={authRequestForJoin.mode}
-        pendingJoinCode={activeJoinCode}
-        pendingJoinPreview={authRequestForJoin.preview}
-        onCancelPendingJoin={() => setAuthRequestForJoin(null)}
-        onOpenDemo={handleOpenDemo}
-      />
+      <Suspense fallback={<FullScreenRouteFallback />}>
+        <AuthView
+          initialMode={authRequestForJoin.mode}
+          pendingJoinCode={activeJoinCode}
+          pendingJoinPreview={authRequestForJoin.preview}
+          onCancelPendingJoin={() => setAuthRequestForJoin(null)}
+          onOpenDemo={handleOpenDemo}
+        />
+      </Suspense>
     );
   }
 
   if (activeJoinCode) {
     return (
-      <JoinTripView
-        inviteCode={activeJoinCode}
-        isAuthenticated={Boolean(session && user)}
-        userEmail={user?.email ?? undefined}
-        onRequestAuth={(mode, preview) => setAuthRequestForJoin({ mode, preview })}
-        onJoinedTrip={handleJoinedViaInvite}
-        onDismissJoinRoute={handleDismissJoinRoute}
-      />
+      <Suspense fallback={<FullScreenRouteFallback />}>
+        <JoinTripView
+          inviteCode={activeJoinCode}
+          isAuthenticated={Boolean(session && user)}
+          userEmail={user?.email ?? undefined}
+          onRequestAuth={(mode, preview) => setAuthRequestForJoin({ mode, preview })}
+          onJoinedTrip={handleJoinedViaInvite}
+          onDismissJoinRoute={handleDismissJoinRoute}
+        />
+      </Suspense>
     );
   }
 
   if (!session || !user) {
-    return <AuthView onOpenDemo={handleOpenDemo} />;
+    return (
+      <Suspense fallback={<FullScreenRouteFallback />}>
+        <AuthView onOpenDemo={handleOpenDemo} />
+      </Suspense>
+    );
   }
 
   return (
@@ -799,7 +946,7 @@ export default function App() {
       onSignOut={handleSignOut}
       isSigningOut={isSigningOut}
       signOutError={signOutError}
-      onDismissSignOutError={() => setSignOutError(null)}
+      onDismissSignOutError={handleDismissSignOutError}
       requestedTripId={requestedTripId}
       onConsumeRequestedTrip={handleConsumeRequestedTrip}
       onOpenDemo={handleOpenDemo}
