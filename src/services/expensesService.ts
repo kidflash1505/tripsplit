@@ -110,22 +110,44 @@ export async function createTripExpense(
 ): Promise<string> {
   const normalized = validateAndNormalizeExpenseInput(input);
   const supabase = getSupabaseClient();
+  const useV2 = Boolean(input.isAdvance || input.adminAttendanceOverride);
 
-  const { data, error } = await supabase.rpc('create_expense_with_participants', {
-    p_trip_id: tripId,
-    p_title: normalized.title,
-    p_amount_minor: normalized.amountMinor,
-    p_category: normalized.category,
-    p_paid_by_member_id: normalized.paidByMemberId,
-    p_expense_date: normalized.expenseDate,
-    p_split_type: normalized.splitType,
-    p_participants: normalized.participantsJson,
-    p_stop_id: normalized.stopId,
-    p_notes: normalized.notes,
-    p_receipt_url: normalized.receiptUrl,
-  });
+  const { data, error } = useV2
+    ? await supabase.rpc('create_expense_with_participants_v2', {
+        p_trip_id: tripId,
+        p_title: normalized.title,
+        p_amount_minor: normalized.amountMinor,
+        p_category: normalized.category,
+        p_paid_by_member_id: normalized.paidByMemberId,
+        p_expense_date: normalized.expenseDate,
+        p_split_type: normalized.splitType,
+        p_participants: normalized.participantsJson,
+        p_stop_id: normalized.stopId,
+        p_notes: normalized.notes,
+        p_receipt_url: normalized.receiptUrl,
+        p_is_advance: Boolean(input.isAdvance),
+        p_allow_admin_override: Boolean(input.adminAttendanceOverride),
+      })
+    : await supabase.rpc('create_expense_with_participants', {
+        p_trip_id: tripId,
+        p_title: normalized.title,
+        p_amount_minor: normalized.amountMinor,
+        p_category: normalized.category,
+        p_paid_by_member_id: normalized.paidByMemberId,
+        p_expense_date: normalized.expenseDate,
+        p_split_type: normalized.splitType,
+        p_participants: normalized.participantsJson,
+        p_stop_id: normalized.stopId,
+        p_notes: normalized.notes,
+        p_receipt_url: normalized.receiptUrl,
+      });
 
   if (error) {
+    if (useV2 && isMissingRpcError(error, 'create_expense_with_participants_v2')) {
+      throw new Error(
+        'Advance expenses and admin attendance overrides require applying migration 20261208000005_competition_core_enhancements.sql.',
+      );
+    }
     throw mapExpenseServiceError(error, 'Unable to create expense.');
   }
 
@@ -142,23 +164,81 @@ export async function updateTripExpense(
 ): Promise<string> {
   const normalized = validateAndNormalizeExpenseInput(input);
   const supabase = getSupabaseClient();
+  const wantsV2Flag = Boolean(input.isAdvance || input.adminAttendanceOverride);
+  const tryV2 =
+    input.isAdvance !== undefined || input.adminAttendanceOverride !== undefined;
 
-  const { data, error } = await supabase.rpc('update_expense_with_participants_checked', {
-    p_expense_id: expenseId,
-    p_title: normalized.title,
-    p_amount_minor: normalized.amountMinor,
-    p_category: normalized.category,
-    p_paid_by_member_id: normalized.paidByMemberId,
-    p_expense_date: normalized.expenseDate,
-    p_split_type: normalized.splitType,
-    p_participants: normalized.participantsJson,
-    p_stop_id: normalized.stopId,
-    p_notes: normalized.notes,
-    p_receipt_url: normalized.receiptUrl,
-    p_expected_updated_at: input.expectedUpdatedAt ?? null,
-  });
+  let data: unknown = null;
+  let error: { code?: string; message?: string; details?: string; hint?: string } | null = null;
+
+  if (tryV2) {
+    const v2Result = await supabase.rpc('update_expense_with_participants_v2', {
+      p_expense_id: expenseId,
+      p_title: normalized.title,
+      p_amount_minor: normalized.amountMinor,
+      p_category: normalized.category,
+      p_paid_by_member_id: normalized.paidByMemberId,
+      p_expense_date: normalized.expenseDate,
+      p_split_type: normalized.splitType,
+      p_participants: normalized.participantsJson,
+      p_stop_id: normalized.stopId,
+      p_notes: normalized.notes,
+      p_receipt_url: normalized.receiptUrl,
+      p_expected_updated_at: input.expectedUpdatedAt ?? null,
+      p_is_advance: Boolean(input.isAdvance),
+      p_allow_admin_override: Boolean(input.adminAttendanceOverride),
+    });
+
+    if (
+      v2Result.error &&
+      isMissingRpcError(v2Result.error, 'update_expense_with_participants_v2') &&
+      !wantsV2Flag
+    ) {
+      const fallbackResult = await supabase.rpc('update_expense_with_participants_checked', {
+        p_expense_id: expenseId,
+        p_title: normalized.title,
+        p_amount_minor: normalized.amountMinor,
+        p_category: normalized.category,
+        p_paid_by_member_id: normalized.paidByMemberId,
+        p_expense_date: normalized.expenseDate,
+        p_split_type: normalized.splitType,
+        p_participants: normalized.participantsJson,
+        p_stop_id: normalized.stopId,
+        p_notes: normalized.notes,
+        p_receipt_url: normalized.receiptUrl,
+        p_expected_updated_at: input.expectedUpdatedAt ?? null,
+      });
+      data = fallbackResult.data;
+      error = fallbackResult.error;
+    } else {
+      data = v2Result.data;
+      error = v2Result.error;
+    }
+  } else {
+    const checkedResult = await supabase.rpc('update_expense_with_participants_checked', {
+      p_expense_id: expenseId,
+      p_title: normalized.title,
+      p_amount_minor: normalized.amountMinor,
+      p_category: normalized.category,
+      p_paid_by_member_id: normalized.paidByMemberId,
+      p_expense_date: normalized.expenseDate,
+      p_split_type: normalized.splitType,
+      p_participants: normalized.participantsJson,
+      p_stop_id: normalized.stopId,
+      p_notes: normalized.notes,
+      p_receipt_url: normalized.receiptUrl,
+      p_expected_updated_at: input.expectedUpdatedAt ?? null,
+    });
+    data = checkedResult.data;
+    error = checkedResult.error;
+  }
 
   if (error) {
+    if (wantsV2Flag && isMissingRpcError(error, 'update_expense_with_participants_v2')) {
+      throw new Error(
+        'Advance expenses and admin attendance overrides require applying migration 20261208000005_competition_core_enhancements.sql.',
+      );
+    }
     if (isMissingRpcError(error, 'update_expense_with_participants_checked')) {
       throw new Error(EXPENSE_LEDGER_RPC_MISSING_MESSAGE);
     }

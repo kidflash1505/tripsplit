@@ -1,3 +1,5 @@
+import type { ThemePreference } from '../lib/theme.ts';
+
 export type TripStatus = 'planning' | 'ongoing' | 'completed';
 export type TripMemberRole = 'owner' | 'admin' | 'member';
 export type MembershipStatus = 'invited' | 'active' | 'removed';
@@ -7,6 +9,7 @@ export interface Profile {
   email: string | null;
   fullName: string;
   avatarUrl: string | null;
+  themePreference?: ThemePreference | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -16,7 +19,7 @@ export interface UpdateProfileInput {
   avatarUrl: string | null;
 }
 
-export type TransportMode = 'flight' | 'train' | 'car' | 'bus' | 'ferry' | 'walking';
+export type TransportMode = 'flight' | 'train' | 'car' | 'bus' | 'bike' | 'ferry' | 'walking';
 
 export interface TripStop {
   id: string;
@@ -98,6 +101,8 @@ export interface Expense {
   paidByMemberId: string;
   expenseDate: string;
   splitType: SplitType;
+  isAdvance?: boolean;
+  adminAttendanceOverride?: boolean;
   notes: string;
   receiptUrl: string | null;
   createdBy: string | null;
@@ -120,25 +125,47 @@ export interface CreateExpenseInput {
   stopId: string | null;
   notes: string;
   receiptUrl?: string | null;
+  isAdvance?: boolean;
+  adminAttendanceOverride?: boolean;
 }
 
 export interface UpdateExpenseInput extends CreateExpenseInput {
   expectedUpdatedAt?: string | null;
 }
 
-export interface SettlementTransaction {
+export type SettlementStatus = 'pending' | 'settled' | 'cancelled';
+
+export interface SettlementRecord {
   id: string;
+  tripId: string;
   fromMemberId: string;
   toMemberId: string;
-  amount: number;
-  status: 'suggested' | 'settled';
+  amountMinor: number;
   currency: string;
+  status: SettlementStatus;
+  paymentMethod: string;
+  paymentReference: string;
+  settledAt: string | null;
+  recordedBy: string | null;
+  reversesSettlementId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateSettlementInput {
+  fromMemberId: string;
+  toMemberId: string;
+  amountMinor: number;
+  status?: 'pending' | 'settled';
+  paymentMethod?: string;
+  paymentReference?: string;
 }
 
 export interface Trip {
   id: string;
   ownerId: string;
   title: string;
+  origin: string;
   destination: string;
   description: string;
   coverImageUrl: string | null;
@@ -157,6 +184,7 @@ export interface Trip {
 
 export interface CreateTripInput {
   title: string;
+  origin?: string;
   destination: string;
   description: string;
   emoji: string;
@@ -164,6 +192,76 @@ export interface CreateTripInput {
   endDate: string;
   currency: string;
   totalBudgetMinor: number;
+  coverImageUrl?: string | null;
+}
+
+export interface UpdateTripInput {
+  title: string;
+  origin?: string;
+  destination: string;
+  description: string;
+  emoji: string;
+  startDate: string;
+  endDate: string;
+  status: TripStatus;
+  totalBudgetMinor: number;
+  coverImageUrl: string | null;
+}
+
+export type InviteCodeStatus = 'active' | 'expired' | 'revoked' | 'exhausted';
+
+export interface CreateInviteCodeInput {
+  expiresInHours: number | null;
+  maxUses: number | null;
+  label?: string;
+}
+
+export interface CreatedTripInviteCode {
+  id: string;
+  code: string;
+  codePrefix: string;
+  label: string;
+  expiresAt: string | null;
+  maxUses: number | null;
+  useCount: number;
+  createdAt: string;
+}
+
+export interface TripInviteCodeSummary {
+  id: string;
+  codePrefix: string;
+  label: string;
+  expiresAt: string | null;
+  maxUses: number | null;
+  useCount: number;
+  revokedAt: string | null;
+  lastUsedAt: string | null;
+  createdAt: string;
+  status: InviteCodeStatus;
+}
+
+export interface TripInvitePreviewTrip {
+  title: string;
+  destination: string;
+  emoji: string;
+  coverImageUrl: string | null;
+  startDate: string;
+  endDate: string;
+  activeMemberCount: number;
+}
+
+export interface TripInvitePreview {
+  status: 'valid' | 'invalid' | 'revoked' | 'expired' | 'exhausted';
+  message: string;
+  trip: TripInvitePreviewTrip | null;
+  expiresAt: string | null;
+  remainingUses: number | null;
+}
+
+export interface RedeemInviteCodeResult {
+  tripId: string;
+  memberId: string;
+  role: 'member';
 }
 
 export interface InviteTripMemberInput {
@@ -224,4 +322,5 @@ export type NavigationPage =
   | 'route-planner'
   | 'expenses'
   | 'live-balances'
-  | 'analytics-settlement';
+  | 'analytics-settlement'
+  | 'settings';

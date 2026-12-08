@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   MapPin,
   Pencil,
+  PieChart,
   Plus,
   Receipt,
   Search,
@@ -39,6 +40,7 @@ import {
 } from '../lib/expenseSplitting';
 import { summarizeTripMembers } from '../lib/memberRules';
 import { sortTripStops } from '../lib/routeFormatting';
+import { computeExpenseCategoryBreakdown } from '../lib/tripDiscovery';
 import type {
   CreateExpenseInput,
   ExpenseCategory,
@@ -212,13 +214,13 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
       <div className="space-y-6 pb-16 lg:pb-8">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#0284C7]">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-brand">
               Expense Ledger
             </span>
-            <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0B1238] mt-0.5">
+            <h2 className="font-display text-3xl sm:text-4xl text-ink tracking-tight mt-0.5">
               Shared Expenses &amp; Splits
             </h2>
-            <p className="text-xs sm:text-sm text-[#64748B] mt-1">
+            <p className="text-xs sm:text-sm text-ink-muted mt-1">
               Expense ledger for {trip.title} ({trip.currency}).
             </p>
           </div>
@@ -233,19 +235,19 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
           </Button>
         </div>
 
-        <Card className="border border-[#F28C28]/45 bg-gradient-to-br from-[#FFF4E8] via-[#FFF9F2] to-white">
+        <Card className="border border-warning-border bg-warning-bg/50">
           <CardContent padding="lg" className="text-center max-w-lg mx-auto space-y-4">
-            <div className="w-12 h-12 rounded-2xl bg-[#FFF4E8] border border-[#F28C28]/35 text-[#B45309] flex items-center justify-center mx-auto">
+            <div className="w-12 h-12 rounded-2xl bg-warning-bg border border-warning-border text-warning flex items-center justify-center mx-auto">
               <Receipt className="w-6 h-6" />
             </div>
             <div className="space-y-1.5">
               <Badge variant="orange" size="sm">
                 Pending Invitation
               </Badge>
-              <h3 className="text-lg font-extrabold text-[#0B1238]">
+              <h3 className="text-lg font-extrabold text-ink">
                 Accept your invite to view &amp; add shared expenses
               </h3>
-              <p className="text-xs sm:text-sm text-[#475569]">
+              <p className="text-xs sm:text-sm text-ink-secondary">
                 Shared expenses and participant allocations are protected by Supabase RLS until you
                 accept your invitation to join {trip.title}.
               </p>
@@ -253,7 +255,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
             {actionError && (
               <div
                 role="alert"
-                className="p-3 rounded-xl bg-[#FFF1F2] border border-[#FECDD3] text-xs text-[#BE123C] font-medium text-left"
+                className="p-3 rounded-xl bg-negative-bg border border-negative-border text-xs text-negative font-medium text-left"
               >
                 {actionError}
               </div>
@@ -421,14 +423,14 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
             <Badge variant="azure" size="sm">
               {trip.emoji} {trip.title}
             </Badge>
-            <span className="text-xs font-mono text-[#64748B] tabular-nums">
+            <span className="text-xs font-mono text-ink-muted tabular-nums">
               {trip.currency}
             </span>
           </div>
-          <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0B1238]">
+          <h2 className="font-display text-3xl sm:text-4xl text-ink tracking-tight">
             Shared Expenses &amp; Splits
           </h2>
-          <p className="text-xs sm:text-sm text-[#64748B] mt-1">
+          <p className="text-xs sm:text-sm text-ink-muted mt-1">
             Track real trip spending, attendance-aware splits, and exact per-member allocations.
           </p>
         </div>
@@ -473,10 +475,10 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
       {routeError && (
         <div
           role="alert"
-          className="p-3.5 rounded-2xl bg-[#FFF4E8] border border-[#F28C28]/45 text-xs text-[#92400E] font-medium flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          className="p-3.5 rounded-2xl bg-warning-bg border border-warning-border text-xs text-warning font-medium flex flex-col sm:flex-row sm:items-center justify-between gap-3"
         >
           <div className="flex items-start gap-2">
-            <AlertCircle className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" />
+            <AlertCircle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
             <span>
               Could not load itinerary stops ({routeError}). Adding or editing expenses is paused so
               stop-based attendance eligibility is never miscalculated.
@@ -498,17 +500,17 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
       {actionSuccess && (
         <div
           role="status"
-          className="p-3.5 rounded-2xl bg-[#F0FDFA] border border-[#99F6E4] text-xs text-[#0F766E] font-medium flex items-center justify-between gap-3"
+          className="p-3.5 rounded-2xl bg-positive-bg border border-positive-border text-xs text-positive font-medium flex items-center justify-between gap-3"
         >
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-[#0D9488] shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-positive shrink-0" />
             <span>{actionSuccess}</span>
           </div>
           <button
             type="button"
             onClick={() => setActionSuccess(null)}
             aria-label="Dismiss expense notification"
-            className="p-1 rounded-lg hover:bg-[#0D9488]/15 shrink-0"
+            className="p-1 rounded-lg hover:bg-positive/15 shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -518,17 +520,17 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
       {actionError && (
         <div
           role="alert"
-          className="p-3.5 rounded-2xl bg-[#FFF1F2] border border-[#FECDD3] text-xs text-[#BE123C] font-medium flex items-center justify-between gap-3"
+          className="p-3.5 rounded-2xl bg-negative-bg border border-negative-border text-xs text-negative font-medium flex items-center justify-between gap-3"
         >
           <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-[#E11D48] shrink-0" />
+            <AlertCircle className="w-4 h-4 text-negative shrink-0" />
             <span>{actionError}</span>
           </div>
           <button
             type="button"
             onClick={() => setActionError(null)}
             aria-label="Dismiss expense error"
-            className="p-1 rounded-lg hover:bg-[#E11D48]/15 shrink-0"
+            className="p-1 rounded-lg hover:bg-negative/15 shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -538,10 +540,10 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
       {expensesError && expenses.length > 0 && (
         <div
           role="alert"
-          className="p-3.5 rounded-2xl bg-[#FFF1F2] border border-[#FECDD3] text-xs text-[#BE123C] font-medium flex items-center justify-between gap-3"
+          className="p-3.5 rounded-2xl bg-negative-bg border border-negative-border text-xs text-negative font-medium flex items-center justify-between gap-3"
         >
           <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-[#E11D48] shrink-0" />
+            <AlertCircle className="w-4 h-4 text-negative shrink-0" />
             <span>Could not refresh expenses: {expensesError}</span>
           </div>
           <Button type="button" variant="outline" size="sm" onClick={onRetryExpenses}>
@@ -552,73 +554,73 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
 
       {/* 4 KPI Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card padding="md" className="border border-[#D4E7FA]">
+        <Card padding="md" className="border border-border-main">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
               Total Recorded
             </span>
-            <span className="w-7 h-7 rounded-lg bg-[#F0FDFA] border border-[#99F6E4] text-[#0D9488] flex items-center justify-center shrink-0">
+            <span className="w-7 h-7 rounded-lg bg-positive-bg border border-positive-border text-positive flex items-center justify-center shrink-0">
               <Wallet className="w-3.5 h-3.5" />
             </span>
           </div>
           <p
             title={formattedTotalRecorded}
-            className="text-lg sm:text-xl font-extrabold text-[#0B1238] mt-1.5 font-mono tabular-nums break-words"
+            className="text-lg sm:text-xl font-extrabold text-ink mt-1.5 font-mono tabular-nums break-words"
           >
             {formattedTotalRecorded}
           </p>
-          <span className="text-xs text-[#64748B] block">Exact {trip.currency} ledger total</span>
+          <span className="text-xs text-ink-muted block">Exact {trip.currency} ledger total</span>
         </Card>
 
-        <Card padding="md" className="border border-[#D4E7FA]">
+        <Card padding="md" className="border border-border-main">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
               Expense Count
             </span>
-            <span className="w-7 h-7 rounded-lg bg-[#E0F2FE] border border-[#BAE6FD] text-[#0284C7] flex items-center justify-center shrink-0">
+            <span className="w-7 h-7 rounded-lg bg-info-bg border border-info-border text-brand flex items-center justify-center shrink-0">
               <Receipt className="w-3.5 h-3.5" />
             </span>
           </div>
-          <p className="text-lg sm:text-xl font-extrabold text-[#0B1238] mt-1.5 tabular-nums">
+          <p className="text-lg sm:text-xl font-extrabold text-ink mt-1.5 tabular-nums">
             {expenses.length}
           </p>
-          <span className="text-xs text-[#64748B]">
+          <span className="text-xs text-ink-muted">
             {equalCount} equal · {exactCount} exact
           </span>
         </Card>
 
-        <Card padding="md" className="border border-[#D4E7FA]">
+        <Card padding="md" className="border border-border-main">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
               Planned Budget
             </span>
-            <span className="w-7 h-7 rounded-lg bg-[#E6F2FF] border border-[#D4E7FA] text-[#0B1238] flex items-center justify-center shrink-0">
+            <span className="w-7 h-7 rounded-lg bg-brand-soft border border-border-main text-ink flex items-center justify-center shrink-0">
               <Wallet className="w-3.5 h-3.5" />
             </span>
           </div>
           <p
             title={formattedPlannedBudget}
-            className="text-lg sm:text-xl font-extrabold text-[#0B1238] mt-1.5 font-mono tabular-nums break-words"
+            className="text-lg sm:text-xl font-extrabold text-ink mt-1.5 font-mono tabular-nums break-words"
           >
             {formattedPlannedBudget}
           </p>
-          <span className="text-xs text-[#64748B]">Trip target ({trip.currency})</span>
+          <span className="text-xs text-ink-muted">Trip target ({trip.currency})</span>
         </Card>
 
-        <Card padding="md" className="border border-[#D4E7FA]">
+        <Card padding="md" className="border border-border-main">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
               Active Group
             </span>
-            <span className="w-7 h-7 rounded-lg bg-[#FFF4E8] border border-[#F28C28]/30 text-[#B45309] flex items-center justify-center shrink-0">
+            <span className="w-7 h-7 rounded-lg bg-warning-bg border border-warning-border text-warning flex items-center justify-center shrink-0">
               <Users className="w-3.5 h-3.5" />
             </span>
           </div>
-          <p className="text-lg sm:text-xl font-extrabold text-[#0B1238] mt-1.5 tabular-nums">
+          <p className="text-lg sm:text-xl font-extrabold text-ink mt-1.5 tabular-nums">
             {memberSummary.activeCount}{' '}
             {memberSummary.activeCount === 1 ? 'Member' : 'Members'}
           </p>
-          <span className="text-xs text-[#64748B]">
+          <span className="text-xs text-ink-muted">
             {memberSummary.invitedCount > 0
               ? `${memberSummary.invitedCount} pending · ${memberSummary.activePartialCount} partial`
               : `${memberSummary.activePartialCount} partial-window`}
@@ -626,17 +628,101 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
         </Card>
       </div>
 
+      {/* Real-Expense Category Breakdown Chart (rendered strictly from live ledger rows) */}
+      {!isLedgerUnavailable && expenses.length > 0 && (() => {
+        const categoryBreakdown = computeExpenseCategoryBreakdown(expenses);
+        if (categoryBreakdown.length === 0) return null;
+        const chartPaletteVars: Record<ExpenseCategory, string> = {
+          food: 'var(--chart-2)',
+          lodging: 'var(--chart-1)',
+          transport: 'var(--chart-3)',
+          activities: 'var(--chart-6)',
+          shopping: 'var(--chart-5)',
+          other: 'var(--chart-4)',
+        };
+
+        return (
+          <Card>
+            <CardHeader wrap gap="md">
+              <div>
+                <CardTitle className="text-lg flex items-center gap-2">
+                  <span className="w-8 h-8 rounded-xl bg-brand-soft border border-brand/20 text-brand flex items-center justify-center shrink-0">
+                    <PieChart className="w-4 h-4" />
+                  </span>
+                  <span>Spending Breakdown by Category</span>
+                </CardTitle>
+                <p className="text-xs text-ink-muted mt-1">
+                  Calculated live from {expenses.length} recorded {trip.currency} ledger{' '}
+                  {expenses.length === 1 ? 'entry' : 'entries'}.
+                </p>
+              </div>
+              <span className="font-mono text-sm font-extrabold text-ink tabular-nums">
+                {formattedTotalRecorded}
+              </span>
+            </CardHeader>
+            <CardContent className="space-y-3.5">
+              {/* Proportional Stacked Bar */}
+              <div
+                className="h-3.5 w-full rounded-full overflow-hidden bg-subtle flex"
+                role="img"
+                aria-label="Proportional category breakdown bar"
+              >
+                {categoryBreakdown.map((item) => (
+                  <div
+                    key={item.category}
+                    title={`${EXPENSE_CATEGORY_LABELS[item.category]}: ${formatMinorUnits(item.totalMinor, trip.currency)} (${item.percent}%)`}
+                    style={{
+                      width: `${Math.max(item.percent, 2)}%`,
+                      backgroundColor: chartPaletteVars[item.category],
+                    }}
+                    className="h-full transition-all duration-300 border-r border-surface last:border-r-0"
+                  />
+                ))}
+              </div>
+
+              {/* Category Breakdown Legend Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {categoryBreakdown.map((item) => (
+                  <div
+                    key={item.category}
+                    className="p-3 rounded-xl bg-subtle/50 border border-border-soft flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="w-3 h-3 rounded-full shrink-0"
+                        style={{ backgroundColor: chartPaletteVars[item.category] }}
+                      />
+                      <div className="min-w-0">
+                        <p className="font-bold text-ink truncate">
+                          {EXPENSE_CATEGORY_LABELS[item.category]}
+                        </p>
+                        <p className="text-[11px] text-ink-muted">
+                          {item.count} {item.count === 1 ? 'expense' : 'expenses'} · {item.percent}%
+                        </p>
+                      </div>
+                    </div>
+                    <span className="font-mono font-bold text-ink tabular-nums shrink-0">
+                      {formatMinorUnits(item.totalMinor, trip.currency)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        );
+      })()}
+
       {/* Filter & Search Toolbar */}
-      <div className="bg-white p-3 rounded-2xl border border-[#D4E7FA] shadow-[0_2px_10px_-3px_rgba(11,18,56,0.05)] space-y-3">
+      <div className="bg-surface p-3 rounded-2xl border border-border-main shadow-[0_2px_10px_-3px_rgba(11,18,56,0.05)] space-y-3">
         <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2.5">
-          <div className="flex items-center gap-1 p-1 bg-[#F0F7FF] rounded-xl border border-[#D4E7FA] overflow-x-auto">
+          <div className="flex items-center gap-1 p-1 bg-subtle rounded-xl border border-border-main overflow-x-auto">
             <button
               type="button"
               onClick={() => setCategoryFilter('all')}
               className={`py-1.5 px-3 rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
                 categoryFilter === 'all'
-                  ? 'bg-[#0B1238] text-white shadow-xs'
-                  : 'text-[#334155] hover:text-[#0B1238] hover:bg-white/70'
+                  ? 'bg-brand text-brand-fg shadow-xs'
+                  : 'text-ink-secondary hover:text-ink hover:bg-surface/70'
               }`}
             >
               All ({expenses.length})
@@ -648,8 +734,8 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                 onClick={() => setCategoryFilter(cat)}
                 className={`py-1.5 px-2.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
                   categoryFilter === cat
-                    ? 'bg-[#0B1238] text-white shadow-xs'
-                    : 'text-[#334155] hover:text-[#0B1238] hover:bg-white/70'
+                    ? 'bg-brand text-brand-fg shadow-xs'
+                    : 'text-ink-secondary hover:text-ink hover:bg-surface/70'
                 }`}
               >
                 {EXPENSE_CATEGORY_LABELS[cat]}
@@ -678,11 +764,11 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
         </div>
 
         {hasActiveFilters && (
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E8F2FC] text-xs text-[#64748B]">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border-soft text-xs text-ink-muted">
             <span>
-              Showing <strong className="text-[#0B1238]">{filteredExpenses.length}</strong> of{' '}
+              Showing <strong className="text-ink">{filteredExpenses.length}</strong> of{' '}
               {expenses.length} expenses (
-              <span className="font-mono font-semibold text-[#0B1238] tabular-nums">
+              <span className="font-mono font-semibold text-ink tabular-nums">
                 {formatMinorUnits(filteredTotalMinorBigInt, trip.currency)}
               </span>
               )
@@ -694,7 +780,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                 setCategoryFilter('all');
                 setPayerFilter('all');
               }}
-              className="font-semibold text-[#0284C7] hover:text-[#F28C28]"
+              className="font-semibold text-brand hover:text-accent"
             >
               Reset filters
             </button>
@@ -743,16 +829,16 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
           }}
         />
       ) : (
-        <Card className="border border-[#D4E7FA]">
+        <Card className="border border-border-main">
           <CardHeader wrap gap="md">
             <div>
               <CardTitle className="text-lg flex items-center gap-2">
-                <span className="w-8 h-8 rounded-xl bg-[#E6F2FF] border border-[#D4E7FA] text-[#0284C7] flex items-center justify-center shrink-0">
+                <span className="w-8 h-8 rounded-xl bg-brand-soft border border-border-main text-brand flex items-center justify-center shrink-0">
                   <Receipt className="w-4 h-4" />
                 </span>
                 <span>Recorded Expense Ledger ({filteredExpenses.length})</span>
               </CardTitle>
-              <p className="text-xs text-[#64748B] mt-1">
+              <p className="text-xs text-ink-muted mt-1">
                 Persisted in PostgreSQL with exact integer minor-unit participant snapshots.
               </p>
             </div>
@@ -761,7 +847,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
             </Badge>
           </CardHeader>
 
-          <CardContent noPadding className="divide-y divide-[#E8F2FC]">
+          <CardContent noPadding className="divide-y divide-border-soft">
             {filteredExpenses.map((expense) => {
               const payerMember = memberById.get(expense.paidByMemberId) ?? null;
               const payerLabel = payerMember
@@ -796,7 +882,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
               return (
                 <div
                   key={expense.id}
-                  className="p-4 sm:p-5 space-y-3 hover:bg-[#F6FAFF] transition-colors"
+                  className="p-4 sm:p-5 space-y-3 hover:bg-subtle/65 transition-colors"
                 >
                   <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
                     <div className="flex items-start gap-3 min-w-0">
@@ -804,11 +890,11 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                         name={payerMember?.displayName ?? 'Member'}
                         avatarUrl={payerMember?.avatarUrl}
                         size="md"
-                        className="ring-2 ring-[#D4E7FA] shrink-0"
+                        className="ring-2 ring-border-main shrink-0"
                       />
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-sm sm:text-base font-extrabold text-[#0B1238] break-words">
+                          <h3 className="text-sm sm:text-base font-extrabold text-ink break-words">
                             {expense.title}
                           </h3>
                           <Badge variant={CATEGORY_BADGE_VARIANT[expense.category]} size="sm">
@@ -820,29 +906,39 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                           >
                             {expense.splitType === 'equal' ? 'Equal Split' : 'Exact Split'}
                           </Badge>
+                          {expense.isAdvance && (
+                            <Badge variant="orange" size="sm">
+                              Advance
+                            </Badge>
+                          )}
+                          {expense.adminAttendanceOverride && (
+                            <Badge variant="red" size="sm">
+                              Admin Override
+                            </Badge>
+                          )}
                           {stopLabel && (
                             <Badge
                               variant="sky"
                               size="sm"
-                              icon={<MapPin className="w-3 h-3 text-[#0284C7]" />}
+                              icon={<MapPin className="w-3 h-3 text-brand" />}
                             >
                               {stopLabel}
                             </Badge>
                           )}
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#475569]">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-secondary">
                           <span>
-                            Paid by <strong className="text-[#0B1238]">{payerLabel}</strong>
+                            Paid by <strong className="text-ink">{payerLabel}</strong>
                           </span>
-                          <span className="text-[#94A3B8]">·</span>
+                          <span className="text-ink-muted">·</span>
                           <span className="inline-flex items-center gap-1 font-mono tabular-nums">
-                            <Calendar className="w-3.5 h-3.5 text-[#0284C7]" />
+                            <Calendar className="w-3.5 h-3.5 text-brand" />
                             <span>{expense.expenseDate}</span>
                           </span>
-                          <span className="text-[#94A3B8]">·</span>
+                          <span className="text-ink-muted">·</span>
                           <span className="inline-flex items-center gap-1">
-                            <Users className="w-3.5 h-3.5 text-[#0284C7]" />
+                            <Users className="w-3.5 h-3.5 text-brand" />
                             <span>
                               {expense.participants.length}{' '}
                               {expense.participants.length === 1 ? 'participant' : 'participants'}
@@ -852,8 +948,8 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex md:flex-col items-center md:items-end justify-between md:justify-start gap-2 border-t md:border-t-0 pt-2.5 md:pt-0 border-[#E8F2FC] shrink-0">
-                      <p className="font-mono text-lg font-extrabold text-[#0B1238] tabular-nums">
+                    <div className="flex md:flex-col items-center md:items-end justify-between md:justify-start gap-2 border-t md:border-t-0 pt-2.5 md:pt-0 border-border-soft shrink-0">
+                      <p className="font-mono text-lg font-extrabold text-ink tabular-nums">
                         {formatMinorUnits(expense.amountMinor, expense.currency)}
                       </p>
                       {canManage && (
@@ -893,7 +989,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                   </div>
 
                   {expense.notes && (
-                    <div className="p-3 rounded-xl bg-[#F6FAFF] border border-[#E8F2FC] text-xs text-[#334155] leading-relaxed whitespace-pre-line">
+                    <div className="p-3 rounded-xl bg-subtle/65 border border-border-soft text-xs text-ink-secondary leading-relaxed whitespace-pre-line">
                       {expense.notes}
                     </div>
                   )}
@@ -915,8 +1011,8 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                           key={participant.id}
                           className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] ${
                             isNonActive
-                              ? 'bg-[#F8FAFC] border-slate-200 text-[#475569]'
-                              : 'bg-white border-[#D4E7FA] text-[#0B1238]'
+                              ? 'bg-subtle/50 border-slate-200 text-ink-secondary'
+                              : 'bg-surface border-border-main text-ink'
                           }`}
                         >
                           <span className="font-semibold">
@@ -925,7 +1021,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                               ? ' (removed)'
                               : ''}
                           </span>
-                          <span className="font-mono font-bold text-[#0284C7] tabular-nums">
+                          <span className="font-mono font-bold text-brand tabular-nums">
                             {formatMinorUnits(participant.shareMinor, expense.currency)}
                           </span>
                         </span>
@@ -937,13 +1033,13 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                     editRestriction &&
                     !editRestriction.canEdit &&
                     editRestriction.reason && (
-                      <div className="p-3 rounded-xl bg-[#FFF4E8] border border-[#F28C28]/35 space-y-1.5 text-[11px] text-[#92400E]">
+                      <div className="p-3 rounded-xl bg-warning-bg border border-warning-border space-y-1.5 text-[11px] text-warning">
                         <div className="flex items-start gap-2">
-                          <AlertCircle className="w-3.5 h-3.5 text-[#B45309] shrink-0 mt-0.5" />
+                          <AlertCircle className="w-3.5 h-3.5 text-warning shrink-0 mt-0.5" />
                           <span>{editRestriction.reason}</span>
                         </div>
                         {editRestriction.blockedParticipants.length > 0 && (
-                          <ul className="pl-5 space-y-0.5 list-disc text-[#78350F]">
+                          <ul className="pl-5 space-y-0.5 list-disc text-ink-secondary">
                             {editRestriction.blockedParticipants.map((issue) => (
                               <li key={issue.participant.id}>
                                 <strong>{issue.member?.displayName ?? 'Former member'}</strong> (
@@ -992,16 +1088,16 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
         description={`Permanently delete "${deleteTarget?.title ?? 'this expense'}" from ${trip.title}?`}
         details={
           deleteTarget && (
-            <div className="p-3 rounded-xl bg-[#F6FAFF] border border-[#D4E7FA] text-xs text-[#334155] space-y-1">
+            <div className="p-3 rounded-xl bg-subtle/65 border border-border-main text-xs text-ink-secondary space-y-1">
               <p>
                 Amount:{' '}
-                <strong className="font-mono text-[#0B1238] tabular-nums">
+                <strong className="font-mono text-ink tabular-nums">
                   {formatMinorUnits(deleteTarget.amountMinor, deleteTarget.currency)}
                 </strong>
               </p>
               <p>
                 Paid by{' '}
-                <strong className="text-[#0B1238]">
+                <strong className="text-ink">
                   {memberById.get(deleteTarget.paidByMemberId)?.displayName ?? 'Former member'}
                 </strong>{' '}
                 · {deleteTarget.participants.length}{' '}

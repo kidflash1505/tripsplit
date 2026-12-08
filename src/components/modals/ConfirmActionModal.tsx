@@ -104,7 +104,7 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
         {error && (
           <div
             role="alert"
-            className="p-3 bg-[#FFF1F2] border border-[#FECDD3] rounded-xl text-xs text-[#BE123C] font-medium"
+            className="p-3 bg-negative-bg border border-negative-border rounded-xl text-xs text-negative font-medium"
           >
             {error}
           </div>

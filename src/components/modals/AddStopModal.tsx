@@ -27,6 +27,7 @@ export interface AddStopModalProps {
   stops: TripStop[];
   legs: TripLeg[];
   editingStop: TripStop | null;
+  initialPosition?: number | null;
   onCreateStop: (input: CreateTripStopInput) => Promise<void>;
   onUpdateStop: (stopId: string, input: UpdateTripStopInput) => Promise<void>;
 }
@@ -38,6 +39,7 @@ export const AddStopModal: React.FC<AddStopModalProps> = ({
   stops,
   legs,
   editingStop,
+  initialPosition = null,
   onCreateStop,
   onUpdateStop,
 }) => {
@@ -69,19 +71,27 @@ export const AddStopModal: React.FC<AddStopModalProps> = ({
         setSequencePosition(currentPos);
         setNotes(editingStop.notes);
       } else {
-        const lastStop = orderedStops[orderedStops.length - 1];
-        const suggestedDate = lastStop?.departureDate || trip.startDate;
+        const targetPos =
+          typeof initialPosition === 'number' &&
+          Number.isInteger(initialPosition) &&
+          initialPosition >= 1 &&
+          initialPosition <= orderedStops.length + 1
+            ? initialPosition
+            : orderedStops.length + 1;
+        const anchorStop =
+          targetPos > 1 ? orderedStops[targetPos - 2] : orderedStops[0];
+        const suggestedDate = anchorStop?.departureDate || trip.startDate;
         setName('');
         setLocation('');
         setArrivalDate(suggestedDate);
         setDepartureDate(suggestedDate);
-        setSequencePosition(orderedStops.length + 1);
+        setSequencePosition(targetPos);
         setNotes('');
       }
       setError(null);
     }
     wasOpenRef.current = isOpen;
-  }, [isOpen, editingStop, editingIndex, orderedStops, trip.startDate]);
+  }, [isOpen, editingStop, editingIndex, initialPosition, orderedStops, trip.startDate]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -304,9 +314,9 @@ export const AddStopModal: React.FC<AddStopModalProps> = ({
         {isEditingTargetMissing && (
           <div
             role="alert"
-            className="p-3 bg-[#FFF1F2] border border-[#FECDD3] rounded-xl flex items-start gap-2 text-xs text-[#BE123C] font-medium"
+            className="p-3 bg-negative-bg border border-negative-border rounded-xl flex items-start gap-2 text-xs text-negative font-medium"
           >
-            <AlertCircle className="w-4 h-4 text-[#E11D48] shrink-0 mt-0.5" />
+            <AlertCircle className="w-4 h-4 text-negative shrink-0 mt-0.5" />
             <span>
               This stop was deleted or is no longer present in the trip itinerary. Cancel and
               close this dialog to inspect the latest route.
@@ -317,7 +327,7 @@ export const AddStopModal: React.FC<AddStopModalProps> = ({
         {error && (
           <div
             role="alert"
-            className="p-3 bg-[#FFF1F2] border border-[#FECDD3] rounded-xl text-xs text-[#BE123C] font-medium"
+            className="p-3 bg-negative-bg border border-negative-border rounded-xl text-xs text-negative font-medium"
           >
             {error}
           </div>
@@ -360,8 +370,8 @@ export const AddStopModal: React.FC<AddStopModalProps> = ({
         </div>
 
         {datesOutsideTrip && (
-          <div className="p-3 rounded-xl bg-[#F0F7FF] border border-[#D4E7FA] flex items-start gap-2 text-xs text-[#334155]">
-            <Info className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" />
+          <div className="p-3 rounded-xl bg-subtle border border-border-main flex items-start gap-2 text-xs text-ink-secondary">
+            <Info className="w-4 h-4 text-brand shrink-0 mt-0.5" />
             <span>
               Notice: These dates fall outside the trip window ({trip.startDate} to {trip.endDate}
               ). You can still save them if your itinerary extends beyond planned dates.
@@ -370,8 +380,8 @@ export const AddStopModal: React.FC<AddStopModalProps> = ({
         )}
 
         {stopDateConflictSummary && (
-          <div className="p-3 rounded-xl bg-[#FFF1F2] border border-[#FECDD3] flex items-start gap-2 text-xs text-[#BE123C] font-medium">
-            <AlertCircle className="w-4 h-4 text-[#E11D48] shrink-0 mt-0.5" />
+          <div className="p-3 rounded-xl bg-negative-bg border border-negative-border flex items-start gap-2 text-xs text-negative font-medium">
+            <AlertCircle className="w-4 h-4 text-negative shrink-0 mt-0.5" />
             <span>{stopDateConflictSummary}</span>
           </div>
         )}
@@ -385,15 +395,15 @@ export const AddStopModal: React.FC<AddStopModalProps> = ({
         />
 
         {memberInversionWarning && (
-          <div className="p-3 rounded-xl bg-[#FFF1F2] border border-[#FECDD3] flex items-start gap-2 text-xs text-[#BE123C] font-medium">
-            <AlertCircle className="w-4 h-4 text-[#E11D48] shrink-0 mt-0.5" />
+          <div className="p-3 rounded-xl bg-negative-bg border border-negative-border flex items-start gap-2 text-xs text-negative font-medium">
+            <AlertCircle className="w-4 h-4 text-negative shrink-0 mt-0.5" />
             <span>{memberInversionWarning}</span>
           </div>
         )}
 
         {legWarning && !memberInversionWarning && !stopDateConflictSummary && (
-          <div className="p-3 rounded-xl bg-[#FFF4E8] border border-[#F28C28]/40 flex items-start gap-2 text-xs text-[#92400E]">
-            <AlertCircle className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" />
+          <div className="p-3 rounded-xl bg-warning-bg border border-warning-border flex items-start gap-2 text-xs text-warning">
+            <AlertCircle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
             <span>{legWarning}</span>
           </div>
         )}
@@ -401,7 +411,7 @@ export const AddStopModal: React.FC<AddStopModalProps> = ({
         <div>
           <label
             htmlFor="stop-notes-input"
-            className="block text-xs font-semibold text-[#0B1238] uppercase tracking-wider mb-1.5"
+            className="block text-xs font-semibold text-ink uppercase tracking-wider mb-1.5"
           >
             Stop Notes (Optional)
           </label>
@@ -412,7 +422,7 @@ export const AddStopModal: React.FC<AddStopModalProps> = ({
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             disabled={isFormLocked}
-            className="w-full rounded-xl bg-white border border-[#D4E7FA] hover:border-[#9CC8F5] text-sm text-[#0B1238] placeholder-[#64748B]/70 py-2.5 px-3.5 transition-colors focus:outline-none focus:ring-2 focus:ring-[#0284C7] focus:border-[#0284C7] disabled:bg-[#F0F7FF] disabled:cursor-not-allowed"
+            className="w-full rounded-xl bg-surface border border-border-main hover:border-border-strong text-sm text-ink placeholder:text-ink-muted/70 py-2.5 px-3.5 transition-colors focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand disabled:bg-subtle disabled:cursor-not-allowed"
           />
         </div>
       </form>

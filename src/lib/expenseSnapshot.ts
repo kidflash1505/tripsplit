@@ -192,6 +192,8 @@ export function validateAndMapExpenseSnapshotRows(
       paidByMemberId,
       expenseDate,
       splitType: splitTypeRaw,
+      isAdvance: Boolean(row.is_advance),
+      adminAttendanceOverride: Boolean(row.admin_attendance_override),
       notes: row.notes,
       receiptUrl,
       createdBy,

@@ -1,21 +1,41 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme-mode="light" data-theme-palette="forest">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>TripSplit - Collaborative Group Trip & Expense Planner</title>
-    <meta name="description" content="Collaborative group trip planner with multi-stop routes, transport modes, shared expense splits, live balances, and settlement." />
-    <meta property="og:title" content="TripSplit - Collaborative Group Trip & Expense Planner" />
-    <meta property="og:description" content="Collaborative group trip planner with multi-stop routes, transport modes, shared expense splits, live balances, and settlement." />
+    <title>TripSplit — Collaborative Travel Planning &amp; Fair Group Expenses</title>
+    <meta name="description" content="Discover destinations, organize multi-stop travel itineraries, invite friends with shareable trip links, and track fair group expenses." />
+    <meta property="og:title" content="TripSplit — Collaborative Travel Planning & Fair Group Expenses" />
+    <meta property="og:description" content="Discover destinations, organize multi-stop travel itineraries, invite friends with shareable trip links, and track fair group expenses." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        try {
+          var raw = window.localStorage.getItem('tripsplit:theme:last');
+          if (!raw) return;
+          var parsed = JSON.parse(raw);
+          var palettes = ['forest', 'ocean', 'sunset', 'lavender', 'monochrome'];
+          var modes = ['light', 'dark', 'system'];
+          if (parsed && palettes.indexOf(parsed.palette) !== -1) {
+            document.documentElement.setAttribute('data-theme-palette', parsed.palette);
+          }
+          if (parsed && modes.indexOf(parsed.mode) !== -1) {
+            var resolved = parsed.mode === 'system'
+              ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+              : parsed.mode;
+            document.documentElement.setAttribute('data-theme-mode', resolved);
+            document.documentElement.style.colorScheme = resolved;
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-[#F0F7FF] text-[#0B1238] antialiased min-h-screen">
+  <body class="bg-canvas text-ink antialiased min-h-screen">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-

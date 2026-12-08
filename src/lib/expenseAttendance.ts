@@ -253,7 +253,9 @@ export function getExpenseEditRestriction(
   expense: ExpenseWithParticipants,
   members: TripMember[],
   stops: TripStop[] = [],
+  options?: { allowActiveAdminOverride?: boolean },
 ): ExpenseEditRestriction {
+  const allowActiveAdminOverride = Boolean(options?.allowActiveAdminOverride);
   const memberById = new Map<string, TripMember>(members.map((member) => [member.id, member]));
   const nonActiveParticipants: ExpenseEditRestriction['nonActiveParticipants'] = [];
   const blockedParticipants: HistoricalParticipantIssue[] = [];
@@ -294,6 +296,10 @@ export function getExpenseEditRestriction(
       };
       blockedParticipants.push(issue);
       ineligibleParticipants.push(issue);
+      continue;
+    }
+
+    if (allowActiveAdminOverride) {
       continue;
     }
 

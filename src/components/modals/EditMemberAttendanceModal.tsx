@@ -149,17 +149,17 @@ export const EditMemberAttendanceModal: React.FC<EditMemberAttendanceModalProps>
         {error && (
           <div
             role="alert"
-            className="p-3 bg-[#FFF1F2] border border-[#FECDD3] rounded-xl text-xs text-[#BE123C] font-medium"
+            className="p-3 bg-negative-bg border border-negative-border rounded-xl text-xs text-negative font-medium"
           >
             {error}
           </div>
         )}
 
-        <div className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-[#F6FAFF] border border-[#D4E7FA]">
+        <div className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-subtle/60 border border-border-main">
           <div className="flex items-center gap-3 min-w-0">
             <Avatar name={member.displayName} avatarUrl={member.avatarUrl} size="md" />
             <div className="min-w-0">
-              <p className="text-sm font-bold text-[#0B1238] truncate">{member.displayName}</p>
+              <p className="text-sm font-bold text-ink truncate">{member.displayName}</p>
               <div className="flex items-center gap-1.5 mt-0.5">
                 <Badge variant="navy" size="sm">
                   {member.role}
@@ -185,8 +185,8 @@ export const EditMemberAttendanceModal: React.FC<EditMemberAttendanceModalProps>
           </Button>
         </div>
 
-        <div className="p-3 rounded-xl bg-[#F0F7FF] border border-[#D4E7FA] flex items-start gap-2.5 text-xs text-[#334155]">
-          <Info className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" />
+        <div className="p-3 rounded-xl bg-info-bg border border-info-border flex items-start gap-2.5 text-xs text-ink-secondary">
+          <Info className="w-4 h-4 text-info shrink-0 mt-0.5" />
           <span>
             Updating attendance affects only future expense participation checks; existing saved
             expense records remain unchanged.

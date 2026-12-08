@@ -2,7 +2,7 @@ import React from 'react';
 
 export interface BadgeProps {
   children: React.ReactNode;
-  variant?: 'navy' | 'azure' | 'orange' | 'green' | 'red' | 'sky' | 'neutral';
+  variant?: 'navy' | 'azure' | 'orange' | 'green' | 'red' | 'sky' | 'neutral' | 'brand' | 'accent';
   size?: 'sm' | 'md';
   icon?: React.ReactNode;
 }
@@ -14,13 +14,15 @@ export const Badge: React.FC<BadgeProps> = ({
   icon,
 }) => {
   const variantStyles = {
-    navy: 'bg-[#0B1238]/10 text-[#0B1238] border border-[#0B1238]/20',
-    azure: 'bg-[#E0F2FE] text-[#0369A1] border border-[#0284C7]/25',
-    orange: 'bg-[#FFF4E8] text-[#B45309] border border-[#F28C28]/35',
-    green: 'bg-[#F0FDFA] text-[#0F766E] border border-[#0D9488]/30',
-    red: 'bg-[#FFF1F2] text-[#BE123C] border border-[#E11D48]/30',
-    sky: 'bg-[#F0F7FF] text-[#0B1238] border border-[#D4E7FA]',
-    neutral: 'bg-slate-100 text-[#334155] border border-slate-200',
+    navy: 'bg-brand-soft text-brand border border-brand/25',
+    brand: 'bg-brand text-brand-fg border border-brand',
+    azure: 'bg-info-bg text-info border border-info-border',
+    orange: 'bg-accent-soft text-accent border border-accent/30',
+    accent: 'bg-accent text-accent-fg border border-accent',
+    green: 'bg-positive-bg text-positive border border-positive-border',
+    red: 'bg-negative-bg text-negative border border-negative-border',
+    sky: 'bg-subtle text-ink border border-border-main',
+    neutral: 'bg-subtle/70 text-ink-secondary border border-border-main',
   };
 
   const sizeStyles = {
@@ -29,7 +31,9 @@ export const Badge: React.FC<BadgeProps> = ({
   };
 
   return (
-    <span className={`inline-flex items-center uppercase whitespace-nowrap shrink-0 ${variantStyles[variant]} ${sizeStyles[size]}`}>
+    <span
+      className={`inline-flex items-center uppercase whitespace-nowrap shrink-0 ${variantStyles[variant]} ${sizeStyles[size]}`}
+    >
       {icon && <span className="shrink-0">{icon}</span>}
       <span>{children}</span>
     </span>
