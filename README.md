@@ -47,7 +47,7 @@ Forward-only SQL migrations in `supabase/migrations/`:
 1. `20261207000001_initial_tripsplit_schema.sql` — Profiles, Trips, Trip Members (with attendance dates/stops), Stops, Transport Legs, Expenses, Expense Participants, Settlements, immutable settlement triggers, and strict multi-tenant RLS policies.
 2. `20261207000002_route_atomic_rpcs.sql` — Atomic stop insertion, deletion, and reordering RPCs.
 3. `20261207000003_expense_ledger_rpcs.sql` — Complete un-truncated expense snapshot RPC and checked optimistic update RPC.
-4. `20261208000004_invite_codes_and_preferences.sql` — Invite codes, link preview/redemption RPCs, and synced user theme preferences.
+4. `20261208000004_trip_invite_codes_and_theme_preferences.sql` — Invite codes, link preview/redemption RPCs, and synced user theme preferences.
 5. `20261208000005_competition_core_enhancements.sql` — Adds `bike` transport mode, `trips.origin`, `expenses.is_advance`, `expenses.admin_attendance_override`, admin override triggers, `v2` expense RPCs, and `leave_trip(uuid, date)`.
 
 ---
@@ -99,7 +99,12 @@ Database trigger, RLS, and RPC verification suites live in `supabase/tests/` (`c
 ## Deployment & Status
 
 - **GitHub Repository:** `https://github.com/kidflash1505/tripsplit`
-- **Production Deployment URL:** Pending live Wave 2 Vercel deployment & browser verification.
+- **Configured Production URL:** `https://tripsplit-one-kappa.vercel.app` (tracked on branch `vercel-production`; live deployment & browser smoke verification remain pending user execution of Supabase migrations `004` + `005` and merge of the release PR due to VM outbound network restrictions).
+- **Release Checklist (Exact Application Order):**
+  1. Apply forward-only Supabase migrations in order via Supabase SQL Editor:
+     - `supabase/migrations/20261208000004_trip_invite_codes_and_theme_preferences.sql`
+     - `supabase/migrations/20261208000005_competition_core_enhancements.sql`
+  2. Merge the release PR from `feature/tripsplit-product-upgrade-verification` into `vercel-production` and verify in Vercel Project Settings → Deployment Protection that public production access is enabled.
 - **Known Scope / Limitations:**
   - Single-currency per-trip ledger lock (multi-currency FX conversion is outside this milestone).
-  - Public Vercel production URL will be updated here once Wave 2 deployment and live browser checks pass.
+  - Live Vercel deployment, Supabase database execution of migrations `004`/`005`, pgTAP execution, and live external browser checks could not run directly from this VM because external origins outside GitHub are blocked (`ERR_TUNNEL_CONNECTION_FAILED`).
