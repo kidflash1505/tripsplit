@@ -1,6 +1,19 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { EmailOtpType, Session, SupabaseClient, User } from '@supabase/supabase-js';
+import { readPendingJoinCode } from '../lib/joinRoute';
 import { isSupabaseConfigured, supabase, supabaseConfigError } from '../lib/supabase';
+
+function buildAuthEmailRedirectTo(): string | undefined {
+  if (typeof window === 'undefined') {
+    return undefined;
+  }
+  const url = new URL(window.location.origin);
+  const pendingCode = readPendingJoinCode();
+  if (pendingCode) {
+    url.searchParams.set('join', pendingCode);
+  }
+  return url.toString();
+}
 
 export interface SignUpParams {
   email: string;
@@ -320,7 +333,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const trimmedEmail = email.trim();
       const trimmedName = fullName?.trim();
-      const emailRedirectTo = typeof window !== 'undefined' ? window.location.origin : undefined;
+      const emailRedirectTo = buildAuthEmailRedirectTo();
 
       const { data, error } = await supabase.auth.signUp({
         email: trimmedEmail,
@@ -402,7 +415,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
     }
 
-    const emailRedirectTo = typeof window !== 'undefined' ? window.location.origin : undefined;
+    const emailRedirectTo = buildAuthEmailRedirectTo();
     const { error } = await supabase.auth.resend({
       type: 'signup',
       email: email.trim(),

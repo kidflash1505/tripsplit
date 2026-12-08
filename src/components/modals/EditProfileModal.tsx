@@ -119,22 +119,22 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
         {error && (
           <div
             role="alert"
-            className="p-3 bg-[#FFF1F2] border border-[#FECDD3] rounded-xl text-xs text-[#BE123C] font-medium"
+            className="p-3 bg-negative-bg border border-negative-border rounded-xl text-xs text-negative font-medium"
           >
             {error}
           </div>
         )}
 
-        <div className="flex items-center gap-4 p-3.5 rounded-2xl bg-[#F6FAFF] border border-[#D4E7FA]">
+        <div className="flex items-center gap-4 p-3.5 rounded-2xl bg-subtle/60 border border-border-main">
           <Avatar
             name={previewName}
             avatarUrl={avatarUrl.trim() || null}
             size="lg"
-            className="ring-2 ring-[#D4E7FA]"
+            className="ring-2 ring-border-main"
           />
           <div className="min-w-0">
-            <p className="text-sm font-bold text-[#0B1238] truncate">{previewName}</p>
-            <p className="text-xs text-[#64748B] truncate">{displayEmail || 'No email on file'}</p>
+            <p className="text-sm font-bold text-ink truncate">{previewName}</p>
+            <p className="text-xs text-ink-muted truncate">{displayEmail || 'No email on file'}</p>
           </div>
         </div>
 

@@ -6,9 +6,11 @@ import {
   CheckCircle2,
   Map as MapIcon,
   MapPin,
+  Pencil,
   Plane,
   Receipt,
   RotateCcw,
+  Share2,
   ShieldCheck,
   Trash2,
   UserMinus,
@@ -17,16 +19,17 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { InviteShareModal } from '../components/modals/InviteShareModal';
+import { EditMemberAttendanceModal } from '../components/modals/EditMemberAttendanceModal';
+import { ConfirmActionModal } from '../components/modals/ConfirmActionModal';
+import { Avatar } from '../components/ui/Avatar';
+import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
-import { Badge } from '../components/ui/Badge';
-import { Avatar } from '../components/ui/Avatar';
+import { DestinationImage } from '../components/ui/DestinationImage';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ErrorState } from '../components/ui/ErrorState';
 import { LoadingState } from '../components/ui/LoadingState';
-import { InviteMemberModal } from '../components/modals/InviteMemberModal';
-import { EditMemberAttendanceModal } from '../components/modals/EditMemberAttendanceModal';
-import { ConfirmActionModal } from '../components/modals/ConfirmActionModal';
 import { formatMinorUnits } from '../lib/currency';
 import {
   buildReinstatementAttendanceOptions,
@@ -63,6 +66,7 @@ export interface TripOverviewViewProps {
   onRetry: () => void;
   onNavigate: (page: NavigationPage) => void;
   onOpenCreateTrip: () => void;
+  onOpenEditTrip?: (trip: Trip) => void;
   onInviteMember: (input: InviteTripMemberInput) => Promise<void>;
   onAcceptInvite: (tripId: string) => Promise<void>;
   onChangeMemberRole: (memberId: string, nextRole: 'admin' | 'member') => Promise<void>;
@@ -101,6 +105,7 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
   onRetry,
   onNavigate,
   onOpenCreateTrip,
+  onOpenEditTrip,
   onInviteMember,
   onAcceptInvite,
   onChangeMemberRole,
@@ -169,6 +174,8 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
   const actorRole = trip.currentUserRole;
   const actorStatus = trip.currentUserMembershipStatus;
   const userCanInvite = canInviteMembers(actorRole, actorStatus);
+  const userCanEditTrip =
+    actorStatus === 'active' && (actorRole === 'owner' || actorRole === 'admin');
   const allowedInviteRoles = getAllowedInviteRoles(actorRole, actorStatus);
   const isAcceptingThisTrip = acceptingTripId === trip.id;
 
@@ -207,7 +214,7 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
     setMemberSuccess(null);
     await onInviteMember(input);
     setMemberSuccess(
-      `Invitation created for ${input.displayName} (${input.invitedEmail}). Automated email delivery is not configured—please ask them to sign in with their verified email address to accept.`,
+      `Invitation created for ${input.displayName} (${input.invitedEmail}). Ask them to sign in with their verified email address—or share an invite code link instead.`,
     );
   };
 
@@ -294,104 +301,123 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
 
   return (
     <div className="space-y-6 pb-16 lg:pb-8">
-      {/* Trip Hero Banner */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0B1238] via-[#101C52] to-[#17286E] text-white p-6 sm:p-8 shadow-[0_14px_32px_-10px_rgba(11,18,56,0.32)] flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-20 -right-16 w-64 h-64 rounded-full bg-[#0284C7]/25 blur-3xl"
+      {/* Full-Bleed Photographic Destination Hero Banner */}
+      <section className="relative overflow-hidden rounded-3xl hero-gradient text-white shadow-lg border border-border-main">
+        <DestinationImage
+          coverImageUrl={trip.coverImageUrl}
+          destination={trip.destination}
+          title={trip.title}
+          fallbackEmoji={trip.emoji}
+          priority
+          className="absolute inset-0 w-full h-full object-cover opacity-45"
         />
-        <div className="relative z-10 flex items-start gap-4 min-w-0">
-          <div className="w-16 h-16 rounded-2xl bg-white/12 text-3xl flex items-center justify-center shrink-0 border border-white/20 backdrop-blur-xs shadow-inner">
-            {trip.emoji}
-          </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2 mb-2">
-              <Badge variant="azure" size="sm">
-                {trip.currency} Trip
-              </Badge>
-              <Badge
-                variant={
-                  trip.status === 'ongoing'
-                    ? 'green'
-                    : trip.status === 'planning'
-                    ? 'orange'
-                    : 'neutral'
-                }
-                size="sm"
-              >
-                {trip.status}
-              </Badge>
-              {actorStatus === 'invited' && (
-                <Badge variant="orange" size="sm">
-                  Pending Invite
-                </Badge>
-              )}
-              <span className="text-xs text-[#CBD5E1] flex items-center gap-1.5 font-mono tabular-nums">
-                <Calendar className="w-3.5 h-3.5 text-[#38BDF8]" />
-                <span>
-                  {trip.startDate} — {trip.endDate}
-                </span>
-              </span>
-            </div>
+        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/55 to-black/35 pointer-events-none" />
 
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight break-words">
-              {trip.title}
-            </h2>
-            <p className="text-xs sm:text-sm text-[#E2E8F0] mt-1 flex items-center gap-1.5">
-              <MapPin className="w-4 h-4 text-[#F28C28] shrink-0" />
-              <span>{trip.destination}</span>
-            </p>
-            {trip.description && (
-              <p className="text-xs sm:text-sm text-[#CBD5E1] mt-2 leading-relaxed max-w-2xl">
-                {trip.description}
+        <div className="relative z-10 p-6 sm:p-8 flex flex-col lg:flex-row lg:items-end justify-between gap-6 min-h-[220px]">
+          <div className="flex items-start gap-4 min-w-0">
+            <div className="w-16 h-16 rounded-2xl bg-white/15 text-3xl flex items-center justify-center shrink-0 border border-white/25 backdrop-blur-md shadow-inner">
+              {trip.emoji}
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2 mb-2">
+                <Badge variant="azure" size="sm">
+                  {trip.currency} Trip
+                </Badge>
+                <Badge
+                  variant={
+                    trip.status === 'ongoing'
+                      ? 'green'
+                      : trip.status === 'planning'
+                      ? 'orange'
+                      : 'neutral'
+                  }
+                  size="sm"
+                >
+                  {trip.status}
+                </Badge>
+                {actorStatus === 'invited' && (
+                  <Badge variant="accent" size="sm">
+                    Pending Invite
+                  </Badge>
+                )}
+                <span className="text-xs text-white/90 flex items-center gap-1.5 font-mono tabular-nums">
+                  <Calendar className="w-3.5 h-3.5 text-[#F4A261]" />
+                  <span>
+                    {trip.startDate} — {trip.endDate}
+                  </span>
+                </span>
+              </div>
+
+              <h2 className="font-display text-3xl sm:text-4xl text-white tracking-tight break-words">
+                {trip.title}
+              </h2>
+              <p className="text-xs sm:text-sm text-white/90 mt-1 flex items-center gap-1.5">
+                <MapPin className="w-4 h-4 text-[#F4A261] shrink-0" />
+                <span>{trip.destination}</span>
               </p>
+              {trip.description && (
+                <p className="text-xs sm:text-sm text-white/80 mt-2 leading-relaxed max-w-2xl">
+                  {trip.description}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {userCanEditTrip && onOpenEditTrip && (
+              <Button
+                type="button"
+                variant="hero"
+                size="sm"
+                leftIcon={<Pencil className="w-4 h-4" />}
+                onClick={() => onOpenEditTrip(trip)}
+              >
+                Edit Trip
+              </Button>
+            )}
+            {actorStatus === 'active' && (
+              <Button
+                type="button"
+                variant="hero"
+                size="sm"
+                leftIcon={<MapIcon className="w-4 h-4" />}
+                onClick={() => onNavigate('route-planner')}
+              >
+                Route Planner ({orderedStops.length})
+              </Button>
+            )}
+            {userCanInvite && (
+              <Button
+                type="button"
+                variant="accent"
+                size="sm"
+                disabled={isMemberMutating}
+                leftIcon={<Share2 className="w-4 h-4" />}
+                onClick={() => setIsInviteOpen(true)}
+              >
+                Invite Friends
+              </Button>
             )}
           </div>
         </div>
-
-        <div className="relative z-10 flex flex-wrap items-center gap-2.5 shrink-0">
-          {actorStatus === 'active' && (
-            <Button
-              type="button"
-              variant="hero"
-              size="sm"
-              leftIcon={<MapIcon className="w-4 h-4 text-[#38BDF8]" />}
-              onClick={() => onNavigate('route-planner')}
-            >
-              Route Planner ({orderedStops.length})
-            </Button>
-          )}
-          {userCanInvite && (
-            <Button
-              type="button"
-              variant="accent"
-              size="sm"
-              disabled={isMemberMutating}
-              leftIcon={<UserPlus className="w-4 h-4" />}
-              onClick={() => setIsInviteOpen(true)}
-            >
-              Invite Member
-            </Button>
-          )}
-        </div>
-      </div>
+      </section>
 
       {/* Pending Invite Acceptance Card */}
       {actorStatus === 'invited' && (
-        <div className="rounded-3xl bg-gradient-to-r from-[#FFF4E8] via-[#FFF9F2] to-[#F0F7FF] border border-[#F28C28]/45 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
+        <div className="rounded-2xl bg-warning-bg/70 border border-warning-border p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <Badge variant="orange" size="sm">
                 Action Required
               </Badge>
-              <span className="text-xs font-semibold text-[#0B1238] capitalize">
+              <span className="text-xs font-semibold text-ink capitalize">
                 Invited Role: {actorRole ?? 'member'}
               </span>
             </div>
-            <h3 className="text-base font-extrabold text-[#0B1238]">
+            <h3 className="font-display text-lg text-ink">
               Accept your invitation to join {trip.title}
             </h3>
-            <p className="text-xs text-[#475569]">
+            <p className="text-xs text-ink-secondary">
               Accepting activates your membership so you can view the full companion roster and
               multi-stop itinerary.
             </p>
@@ -410,73 +436,65 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
         </div>
       )}
 
-      {/* 4 Summary Stats */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <Card padding="md" className="border border-[#D4E7FA]">
+      {/* Flat Overview Ribbon */}
+      <div className="bg-surface rounded-2xl border border-border-main shadow-[var(--shadow-card)] grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-border-soft">
+        <div className="p-4 sm:p-5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
               Planned Budget
             </span>
-            <span className="w-7 h-7 rounded-lg bg-[#F0FDFA] border border-[#99F6E4] text-[#0D9488] flex items-center justify-center shrink-0">
-              <Wallet className="w-3.5 h-3.5" />
-            </span>
+            <Wallet className="w-4 h-4 text-positive shrink-0" />
           </div>
-          <p className="text-xl sm:text-2xl font-extrabold text-[#0B1238] mt-1.5 font-mono tabular-nums truncate">
+          <p className="text-xl sm:text-2xl font-extrabold text-ink mt-1.5 font-mono tabular-nums truncate">
             {formatMinorUnits(trip.totalBudgetMinor, trip.currency)}
           </p>
-          <span className="text-xs text-[#64748B]">Single currency ({trip.currency})</span>
-        </Card>
+          <span className="text-xs text-ink-muted">Single currency ({trip.currency})</span>
+        </div>
 
-        <Card padding="md" className="border border-[#D4E7FA]">
+        <div className="p-4 sm:p-5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
               Trip Duration
             </span>
-            <span className="w-7 h-7 rounded-lg bg-[#E0F2FE] border border-[#BAE6FD] text-[#0284C7] flex items-center justify-center shrink-0">
-              <Calendar className="w-3.5 h-3.5" />
-            </span>
+            <Calendar className="w-4 h-4 text-brand shrink-0" />
           </div>
-          <p className="text-xl sm:text-2xl font-extrabold text-[#0B1238] mt-1.5 tabular-nums">
+          <p className="text-xl sm:text-2xl font-extrabold text-ink mt-1.5 tabular-nums">
             {tripDays} {tripDays === 1 ? 'Day' : 'Days'}
           </p>
-          <span className="text-xs text-[#64748B] font-mono tabular-nums">
+          <span className="text-xs text-ink-muted font-mono tabular-nums">
             {trip.startDate}
           </span>
-        </Card>
+        </div>
 
-        <Card padding="md" className="border border-[#D4E7FA]">
+        <div className="p-4 sm:p-5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
               Your Role
             </span>
-            <span className="w-7 h-7 rounded-lg bg-[#E6F2FF] border border-[#D4E7FA] text-[#0B1238] flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-3.5 h-3.5" />
-            </span>
+            <ShieldCheck className="w-4 h-4 text-brand shrink-0" />
           </div>
-          <p className="text-xl sm:text-2xl font-extrabold text-[#0B1238] mt-1.5 capitalize">
+          <p className="text-xl sm:text-2xl font-extrabold text-ink mt-1.5 capitalize">
             {actorRole ?? 'Member'}
           </p>
-          <span className="text-xs text-[#64748B] capitalize">
+          <span className="text-xs text-ink-muted capitalize">
             Status: {actorStatus ?? 'active'}
           </span>
-        </Card>
+        </div>
 
-        <Card padding="md" className="border border-[#D4E7FA]">
+        <div className="p-4 sm:p-5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
               Travel Circle
             </span>
-            <span className="w-7 h-7 rounded-lg bg-[#FFF4E8] border border-[#F28C28]/30 text-[#B45309] flex items-center justify-center shrink-0">
-              <Users className="w-3.5 h-3.5" />
-            </span>
+            <Users className="w-4 h-4 text-accent shrink-0" />
           </div>
-          <p className="text-xl sm:text-2xl font-extrabold text-[#0B1238] mt-1.5 tabular-nums">
+          <p className="text-xl sm:text-2xl font-extrabold text-ink mt-1.5 tabular-nums">
             {activeCount} Active
           </p>
-          <span className="text-xs text-[#64748B]">
+          <span className="text-xs text-ink-muted">
             {invitedCount} pending · {removedCount} removed
           </span>
-        </Card>
+        </div>
       </div>
 
       {/* Main Grid: Group Members & Route/Role Summary */}
@@ -485,17 +503,17 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
           {memberSuccess && (
             <div
               role="status"
-              className="p-3.5 rounded-2xl bg-[#F0FDFA] border border-[#99F6E4] text-xs text-[#0F766E] font-medium flex items-center justify-between gap-3"
+              className="p-3.5 rounded-2xl bg-positive-bg border border-positive-border text-xs text-positive font-medium flex items-center justify-between gap-3"
             >
               <div className="flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-[#0D9488] shrink-0" />
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>{memberSuccess}</span>
               </div>
               <button
                 type="button"
                 onClick={() => setMemberSuccess(null)}
                 aria-label="Dismiss membership notification"
-                className="p-1 rounded-lg hover:bg-[#0D9488]/15"
+                className="p-1 rounded-lg hover:bg-positive/15"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -505,36 +523,36 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
           {memberError && (
             <div
               role="alert"
-              className="p-3.5 rounded-2xl bg-[#FFF1F2] border border-[#FECDD3] text-xs text-[#BE123C] font-medium flex items-center justify-between gap-3"
+              className="p-3.5 rounded-2xl bg-negative-bg border border-negative-border text-xs text-negative font-medium flex items-center justify-between gap-3"
             >
               <div className="flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 text-[#E11D48] shrink-0" />
+                <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{memberError}</span>
               </div>
               <button
                 type="button"
                 onClick={() => setMemberError(null)}
                 aria-label="Dismiss membership error"
-                className="p-1 rounded-lg hover:bg-[#E11D48]/15"
+                className="p-1 rounded-lg hover:bg-negative/15"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
           )}
 
-          <Card className="border border-[#D4E7FA]">
+          <Card>
             <CardHeader layout="column" gap="md">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 w-full">
                 <div>
                   <CardTitle className="text-lg flex items-center gap-2">
-                    <span className="w-8 h-8 rounded-xl bg-[#E6F2FF] border border-[#D4E7FA] text-[#0284C7] flex items-center justify-center shrink-0">
+                    <span className="w-8 h-8 rounded-xl bg-brand-soft border border-brand/20 text-brand flex items-center justify-center shrink-0">
                       <Users className="w-4 h-4" />
                     </span>
-                    <span>Group Membership & Attendance</span>
+                    <span>Group Membership &amp; Attendance</span>
                   </CardTitle>
-                  <p className="text-xs text-[#64748B] mt-1">
+                  <p className="text-xs text-ink-muted mt-1">
                     {userCanInvite
-                      ? 'Manage invitations, roles, partial-trip schedules, and active access.'
+                      ? 'Share invite links/codes, manage roles, attendance windows, and member access.'
                       : 'View companion roles, pending invitations, and attendance schedules.'}
                   </p>
                 </div>
@@ -548,7 +566,7 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
                     leftIcon={<UserPlus className="w-4 h-4" />}
                     onClick={() => setIsInviteOpen(true)}
                   >
-                    Invite Member
+                    Invite &amp; Share
                   </Button>
                 ) : (
                   <Badge variant="neutral" size="sm">
@@ -557,7 +575,7 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-1 p-1 bg-[#F0F7FF] rounded-xl border border-[#D4E7FA] self-start">
+              <div className="flex flex-wrap items-center gap-1 p-1 bg-subtle rounded-xl border border-border-main self-start">
                 {(
                   [
                     { id: 'all', label: `All (${trip.members.length})` },
@@ -573,8 +591,8 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
                     onClick={() => setSelectedMemberTab(tab.id)}
                     className={`py-1.5 px-3 rounded-lg text-xs font-semibold transition-all ${
                       selectedMemberTab === tab.id
-                        ? 'bg-[#0B1238] text-white shadow-xs'
-                        : 'text-[#334155] hover:text-[#0B1238] hover:bg-white/70'
+                        ? 'bg-brand text-brand-fg shadow-xs'
+                        : 'text-ink-secondary hover:text-ink hover:bg-surface/70'
                     }`}
                   >
                     {tab.label}
@@ -583,9 +601,9 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
               </div>
             </CardHeader>
 
-            <CardContent noPadding className="divide-y divide-[#E8F2FC]">
+            <CardContent noPadding className="divide-y divide-border-soft">
               {filteredMembers.length === 0 ? (
-                <div className="p-8 text-center text-xs text-[#64748B]">
+                <div className="p-8 text-center text-xs text-ink-muted">
                   No members match the selected filter.
                 </div>
               ) : (
@@ -627,8 +645,8 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
                       key={member.id}
                       className={`p-4 sm:p-5 space-y-3 transition-colors ${
                         member.membershipStatus === 'removed'
-                          ? 'bg-[#F8FAFC]/80 opacity-85'
-                          : 'hover:bg-[#F6FAFF]'
+                          ? 'bg-subtle/40 opacity-80'
+                          : 'hover:bg-subtle/40'
                       }`}
                     >
                       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
@@ -637,20 +655,19 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
                             name={member.displayName}
                             avatarUrl={member.avatarUrl}
                             size="lg"
-                            className="ring-2 ring-[#D4E7FA] shrink-0"
+                            className="ring-2 ring-border-main shrink-0"
                           />
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-sm font-bold text-[#0B1238] truncate">
+                              <span className="text-sm font-bold text-ink truncate">
                                 {member.displayName}
                                 {isCurrentUser ? ' (You)' : ''}
                               </span>
 
                               {member.role === 'owner' && (
-                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-white bg-[#0B1238] px-2 py-0.5 rounded-md">
-                                  <ShieldCheck className="w-3 h-3 text-[#F28C28]" />
+                                <Badge variant="brand" size="sm" icon={<ShieldCheck className="w-3 h-3" />}>
                                   Owner
-                                </span>
+                                </Badge>
                               )}
                               {member.role === 'admin' && (
                                 <Badge variant="navy" size="sm">
@@ -677,12 +694,12 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
                               </Badge>
                             </div>
 
-                            <p className="text-xs text-[#64748B] mt-0.5 truncate">{subtitle}</p>
+                            <p className="text-xs text-ink-muted mt-0.5 truncate">{subtitle}</p>
 
                             <div className="flex flex-wrap items-center gap-2 mt-2">
                               {member.isMidTripJoiner && (
-                                <div className="inline-flex items-center gap-1 text-[11px] font-medium text-[#B45309] bg-[#FFF4E8] px-2 py-0.5 rounded-md border border-[#F28C28]/35">
-                                  <Plane className="w-3 h-3 text-[#F28C28]" />
+                                <div className="inline-flex items-center gap-1 text-[11px] font-medium text-warning bg-warning-bg px-2 py-0.5 rounded-md border border-warning-border">
+                                  <Plane className="w-3 h-3" />
                                   <span>
                                     Mid-Trip Join
                                     {joinStopLabel ? ` at ${joinStopLabel}` : ''}
@@ -691,8 +708,8 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
                                 </div>
                               )}
                               {member.isEarlyLeaver && (
-                                <div className="inline-flex items-center gap-1 text-[11px] font-medium text-[#BE123C] bg-[#FFF1F2] px-2 py-0.5 rounded-md border border-[#FECDD3]">
-                                  <AlertCircle className="w-3 h-3 text-[#E11D48]" />
+                                <div className="inline-flex items-center gap-1 text-[11px] font-medium text-negative bg-negative-bg px-2 py-0.5 rounded-md border border-negative-border">
+                                  <AlertCircle className="w-3 h-3" />
                                   <span>
                                     Early Leave
                                     {leaveStopLabel ? ` at ${leaveStopLabel}` : ''}
@@ -704,9 +721,9 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
                           </div>
                         </div>
 
-                        <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-start border-t sm:border-t-0 pt-2 sm:pt-0 border-[#E8F2FC] shrink-0 text-xs">
-                          <span className="text-[11px] text-[#64748B]">Attendance Window</span>
-                          <span className="font-mono font-semibold text-[#0B1238] mt-0.5 tabular-nums">
+                        <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-start border-t sm:border-t-0 pt-2 sm:pt-0 border-border-soft shrink-0 text-xs">
+                          <span className="text-[11px] text-ink-muted">Attendance Window</span>
+                          <span className="font-mono font-semibold text-ink mt-0.5 tabular-nums">
                             {member.joinDate ?? trip.startDate} → {member.leaveDate ?? trip.endDate}
                           </span>
                         </div>
@@ -716,10 +733,10 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
                         allowAttendanceEdit ||
                         allowRemove ||
                         allowReinstate) && (
-                        <div className="flex flex-wrap items-center justify-end gap-2 pt-2.5 border-t border-[#E8F2FC]">
+                        <div className="flex flex-wrap items-center justify-end gap-2 pt-2.5 border-t border-border-soft">
                           {allowRoleChange && (
-                            <label className="inline-flex items-center gap-1.5 text-xs text-[#334155] mr-auto">
-                              <span className="font-semibold text-[11px] uppercase tracking-wider text-[#0B1238]">
+                            <label className="inline-flex items-center gap-1.5 text-xs text-ink-secondary mr-auto">
+                              <span className="font-semibold text-[11px] uppercase tracking-wider text-ink">
                                 Role
                               </span>
                               <select
@@ -732,7 +749,7 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
                                     e.target.value as 'admin' | 'member',
                                   )
                                 }
-                                className="rounded-lg bg-white border border-[#D4E7FA] px-2.5 py-1 text-xs font-semibold text-[#0B1238] focus:outline-none focus:ring-2 focus:ring-[#0284C7] disabled:opacity-50"
+                                className="rounded-lg bg-surface border border-border-main px-2.5 py-1 text-xs font-semibold text-ink focus:outline-none focus:ring-2 focus:ring-brand/30 disabled:opacity-50"
                               >
                                 <option value="member">Member</option>
                                 <option value="admin">Admin</option>
@@ -746,7 +763,7 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
                               variant="outline"
                               size="sm"
                               disabled={isMemberMutating}
-                              leftIcon={<Calendar className="w-3.5 h-3.5 text-[#0284C7]" />}
+                              leftIcon={<Calendar className="w-3.5 h-3.5 text-brand" />}
                               onClick={() => setAttendanceTarget(member)}
                             >
                               Attendance
@@ -811,18 +828,18 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
           </Card>
         </div>
 
-        {/* Right Column: Route Snapshot, Permissions, & Workspace Links */}
+        {/* Right Column */}
         <div className="space-y-6">
-          <Card className="border border-[#D4E7FA]">
+          <Card>
             <CardHeader>
               <CardTitle className="text-base flex items-center gap-2">
-                <span className="w-7 h-7 rounded-lg bg-[#FFF4E8] border border-[#F28C28]/30 text-[#F28C28] flex items-center justify-center shrink-0">
+                <span className="w-7 h-7 rounded-lg bg-accent-soft border border-accent/25 text-accent flex items-center justify-center shrink-0">
                   <MapIcon className="w-4 h-4" />
                 </span>
                 <span>Itinerary Snapshot</span>
               </CardTitle>
             </CardHeader>
-            <CardContent className="space-y-3.5 text-xs text-[#475569] leading-relaxed">
+            <CardContent className="space-y-3.5 text-xs text-ink-secondary leading-relaxed">
               {actorStatus !== 'active' ? (
                 <p>Accept your trip invitation to view stops and transport connections.</p>
               ) : isStopsLoading ? (
@@ -831,15 +848,15 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
                 <p>No route stops added yet. Build your itinerary in the Route Planner.</p>
               ) : (
                 <div className="space-y-2.5">
-                  <div className="flex items-center justify-between font-semibold text-[#0B1238]">
+                  <div className="flex items-center justify-between font-semibold text-ink">
                     <span className="tabular-nums">
                       {orderedStops.length} {orderedStops.length === 1 ? 'Stop' : 'Stops'}
                     </span>
-                    <span className="text-[#0284C7] tabular-nums">
+                    <span className="text-brand tabular-nums">
                       {legsCount} Transport {legsCount === 1 ? 'Leg' : 'Legs'}
                     </span>
                   </div>
-                  <div className="p-3 rounded-xl bg-[#F6FAFF] border border-[#D4E7FA] text-[#0B1238] font-semibold">
+                  <div className="p-3 rounded-xl bg-subtle/70 border border-border-main text-ink font-semibold">
                     {orderedStops[0].name}
                     {orderedStops.length > 1 && (
                       <> → {orderedStops[orderedStops.length - 1].name}</>
@@ -849,7 +866,7 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
               )}
 
               <Button
-                variant="azure"
+                variant="primary"
                 size="sm"
                 className="w-full"
                 rightIcon={<ArrowRight className="w-4 h-4" />}
@@ -860,33 +877,32 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
             </CardContent>
           </Card>
 
-          <Card className="border border-[#D4E7FA]">
+          <Card>
             <CardHeader>
               <CardTitle className="text-base flex items-center gap-2">
-                <span className="w-7 h-7 rounded-lg bg-[#E6F2FF] border border-[#D4E7FA] text-[#0B1238] flex items-center justify-center shrink-0">
+                <span className="w-7 h-7 rounded-lg bg-brand-soft border border-brand/25 text-brand flex items-center justify-center shrink-0">
                   <ShieldCheck className="w-4 h-4" />
                 </span>
-                <span>Roles & Permissions</span>
+                <span>Roles &amp; Permissions</span>
               </CardTitle>
             </CardHeader>
-            <CardContent className="space-y-2.5 text-xs text-[#475569] leading-relaxed">
-              <div className="p-2.5 rounded-xl bg-[#F6FAFF] border border-[#E8F2FC]">
-                <strong className="text-[#0B1238]">Owner:</strong> Full trip and route control; can
-                invite admins or members, change roles, and remove members (owners cannot be
-                removed).
+            <CardContent className="space-y-2.5 text-xs text-ink-secondary leading-relaxed">
+              <div className="p-2.5 rounded-xl bg-subtle/60 border border-border-soft">
+                <strong className="text-ink">Owner:</strong> Full trip and route control; can create
+                invite codes, appoint admins/members, and manage roles.
               </div>
-              <div className="p-2.5 rounded-xl bg-[#F6FAFF] border border-[#E8F2FC]">
-                <strong className="text-[#0B1238]">Admin:</strong> Can manage route stops and legs,
-                invite or remove regular members, and update member attendance.
+              <div className="p-2.5 rounded-xl bg-subtle/60 border border-border-soft">
+                <strong className="text-ink">Admin:</strong> Can manage route stops, generate invite
+                codes, invite/remove regular members, and update attendance.
               </div>
-              <div className="p-2.5 rounded-xl bg-[#F6FAFF] border border-[#E8F2FC]">
-                <strong className="text-[#0B1238]">Member:</strong> Can view active trip members
-                and itinerary details. Access rules are enforced by Supabase RLS.
+              <div className="p-2.5 rounded-xl bg-subtle/60 border border-border-soft">
+                <strong className="text-ink">Member:</strong> Can view companions, itinerary details,
+                and add shared expenses. Invite codes always grant the Member role.
               </div>
             </CardContent>
           </Card>
 
-          <Card className="border border-[#D4E7FA] bg-white">
+          <Card>
             <CardHeader>
               <CardTitle className="text-base">Workspace Sections</CardTitle>
             </CardHeader>
@@ -894,52 +910,52 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('route-planner')}
-                className="w-full flex items-center justify-between p-3 rounded-xl bg-[#F6FAFF] border border-[#E8F2FC] hover:bg-[#E6F2FF] hover:border-[#D4E7FA] text-xs font-semibold text-[#0B1238] transition-colors"
+                className="w-full flex items-center justify-between p-3 rounded-xl bg-subtle/55 border border-border-soft hover:bg-hover-tint/60 text-xs font-semibold text-ink transition-colors"
               >
                 <span className="flex items-center gap-2.5">
-                  <MapIcon className="w-4 h-4 text-[#0284C7]" />
+                  <MapIcon className="w-4 h-4 text-brand" />
                   <span>Route Planner</span>
                 </span>
-                <ArrowRight className="w-3.5 h-3.5 text-[#0284C7]" />
+                <ArrowRight className="w-3.5 h-3.5 text-brand" />
               </button>
 
               <button
                 type="button"
                 onClick={() => onNavigate('expenses')}
-                className="w-full flex items-center justify-between p-3 rounded-xl bg-[#F6FAFF] border border-[#E8F2FC] hover:bg-[#E6F2FF] hover:border-[#D4E7FA] text-xs font-semibold text-[#0B1238] transition-colors"
+                className="w-full flex items-center justify-between p-3 rounded-xl bg-subtle/55 border border-border-soft hover:bg-hover-tint/60 text-xs font-semibold text-ink transition-colors"
               >
                 <span className="flex items-center gap-2.5">
-                  <Receipt className="w-4 h-4 text-[#F28C28]" />
+                  <Receipt className="w-4 h-4 text-accent" />
                   <span>Shared Expenses &amp; Splits</span>
                 </span>
-                <ArrowRight className="w-3.5 h-3.5 text-[#0284C7]" />
+                <ArrowRight className="w-3.5 h-3.5 text-brand" />
               </button>
 
               <button
                 type="button"
                 onClick={() => onNavigate('live-balances')}
-                className="w-full flex items-center justify-between p-3 rounded-xl bg-[#F6FAFF] border border-[#E8F2FC] hover:bg-[#E6F2FF] hover:border-[#D4E7FA] text-xs font-semibold text-[#0B1238] transition-colors"
+                className="w-full flex items-center justify-between p-3 rounded-xl bg-subtle/55 border border-border-soft hover:bg-hover-tint/60 text-xs font-semibold text-ink transition-colors"
               >
                 <span className="flex items-center gap-2.5">
-                  <Wallet className="w-4 h-4 text-[#0D9488]" />
-                  <span>Live Balances & Settlements (Upcoming)</span>
+                  <Wallet className="w-4 h-4 text-positive" />
+                  <span>Live Balances &amp; Settlements (Upcoming)</span>
                 </span>
-                <ArrowRight className="w-3.5 h-3.5 text-[#0284C7]" />
+                <ArrowRight className="w-3.5 h-3.5 text-brand" />
               </button>
             </CardContent>
           </Card>
         </div>
       </div>
 
-      {/* Member Management Modals */}
-      <InviteMemberModal
+      {/* Invite Links, Codes & Email Invitations Modal */}
+      <InviteShareModal
         isOpen={isInviteOpen}
         onClose={() => setIsInviteOpen(false)}
         trip={trip}
         stops={orderedStops}
         allowedRoles={allowedInviteRoles}
         currentUserEmail={currentUserEmail}
-        onInvite={handleInviteSubmit}
+        onInviteByEmail={handleInviteSubmit}
       />
 
       <EditMemberAttendanceModal
@@ -970,11 +986,11 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
         }
         details={
           removeTarget && (
-            <div className="p-3 rounded-xl bg-[#F6FAFF] border border-[#D4E7FA] text-xs text-[#334155] space-y-1">
+            <div className="p-3 rounded-xl bg-subtle/60 border border-border-main text-xs text-ink-secondary space-y-1">
               {removeTarget.membershipStatus === 'invited' ? (
                 <p>
                   This deletes the pending invitation for{' '}
-                  <strong className="text-[#0B1238]">
+                  <strong className="text-ink">
                     {removeTarget.invitedEmail ?? removeTarget.displayName}
                   </strong>
                   . You can create a new invitation later if needed.
@@ -982,9 +998,9 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
               ) : (
                 <p>
                   Their membership status will change to{' '}
-                  <strong className="text-[#0B1238]">removed</strong>, immediately revoking trip
-                  access via Supabase RLS while preserving past ledger history. They cannot rejoin
-                  with old invites unless reinstated.
+                  <strong className="text-ink">removed</strong>, immediately revoking trip access via
+                  Supabase RLS while preserving past ledger history. They cannot rejoin with
+                  invite codes unless reinstated.
                 </p>
               )}
             </div>
@@ -1013,51 +1029,51 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
           reinstateTarget && (
             <div className="space-y-3 text-xs">
               {reinstatePlan?.conflict ? (
-                <div className="p-3 rounded-xl bg-[#FFF4E8] border border-[#F28C28]/40 text-[#92400E] space-y-2.5">
-                  <p className="font-bold text-[#B45309]">
+                <div className="p-3 rounded-xl bg-warning-bg border border-warning-border text-ink space-y-2.5">
+                  <p className="font-bold text-warning">
                     Stored Attendance Requires Repair Before Reinstating
                   </p>
-                  <p className="text-[#92400E] leading-relaxed">{reinstatePlan.conflict}</p>
+                  <p className="text-ink-secondary leading-relaxed">{reinstatePlan.conflict}</p>
                   <div className="space-y-1.5 pt-1">
                     {reinstatePlan.canKeepDatesOnly && (
-                      <label className="flex items-start gap-2 cursor-pointer p-2 rounded-lg bg-white border border-[#F28C28]/35">
+                      <label className="flex items-start gap-2 cursor-pointer p-2 rounded-lg bg-surface border border-warning-border">
                         <input
                           type="radio"
                           name="reinstate-repair-mode"
                           checked={effectiveRepairMode === 'clear_stops'}
                           onChange={() => setReinstateRepairMode('clear_stops')}
-                          className="mt-0.5 accent-[#0B1238]"
+                          className="mt-0.5 accent-[var(--brand-primary)]"
                         />
                         <span>
-                          <strong className="text-[#0B1238]">
-                            Clear stop links & keep date bounds
+                          <strong className="text-ink">
+                            Clear stop links &amp; keep date bounds
                           </strong>{' '}
                           ({reinstateTarget.joinDate ?? 'open start'} →{' '}
                           {reinstateTarget.leaveDate ?? 'open end'})
                         </span>
                       </label>
                     )}
-                    <label className="flex items-start gap-2 cursor-pointer p-2 rounded-lg bg-white border border-[#F28C28]/35">
+                    <label className="flex items-start gap-2 cursor-pointer p-2 rounded-lg bg-surface border border-warning-border">
                       <input
                         type="radio"
                         name="reinstate-repair-mode"
                         checked={effectiveRepairMode === 'full_trip'}
                         onChange={() => setReinstateRepairMode('full_trip')}
-                        className="mt-0.5 accent-[#0B1238]"
+                        className="mt-0.5 accent-[var(--brand-primary)]"
                       />
                       <span>
-                        <strong className="text-[#0B1238]">Reset to Full Trip window</strong> (
+                        <strong className="text-ink">Reset to Full Trip window</strong> (
                         {trip.startDate} → {trip.endDate}, no stop links)
                       </span>
                     </label>
                   </div>
                 </div>
               ) : (
-                <div className="p-3 rounded-xl bg-[#F6FAFF] border border-[#D4E7FA] text-[#334155] space-y-1">
+                <div className="p-3 rounded-xl bg-subtle/60 border border-border-main text-ink-secondary space-y-1">
                   <p>
                     Reinstating restores their trip membership as{' '}
-                    <strong className="capitalize text-[#0B1238]">{reinstateTarget.role}</strong>{' '}
-                    with their existing attendance window intact.
+                    <strong className="capitalize text-ink">{reinstateTarget.role}</strong> with
+                    their existing attendance window intact.
                   </p>
                 </div>
               )}

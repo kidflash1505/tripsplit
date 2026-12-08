@@ -1,4 +1,5 @@
 import { toSafeIntegerMinor } from '../lib/currency';
+import { isSafeCoverImageUrl } from '../lib/destinationImages';
 import { getSupabaseClient } from '../lib/supabase';
 import type {
   CreateTripInput,
@@ -7,6 +8,7 @@ import type {
   TripMember,
   TripMemberRole,
   TripStatus,
+  UpdateTripInput,
 } from '../types/trip';
 
 interface DbTripRow {
@@ -225,6 +227,8 @@ export async function createTrip(userId: string, input: CreateTripInput): Promis
   const description = input.description.trim();
   const emoji = input.emoji.trim() || '✈️';
   const currency = input.currency.trim().toUpperCase();
+  const rawCover = input.coverImageUrl?.trim() ?? '';
+  const coverImageUrl = rawCover ? isSafeCoverImageUrl(rawCover) : null;
 
   if (!title) {
     throw new Error('Trip title is required.');
@@ -244,6 +248,9 @@ export async function createTrip(userId: string, input: CreateTripInput): Promis
   if (!Number.isSafeInteger(input.totalBudgetMinor) || input.totalBudgetMinor < 0) {
     throw new Error('Estimated budget must be a valid non-negative amount.');
   }
+  if (rawCover && !coverImageUrl) {
+    throw new Error('Cover photo URL must use https://, http://, or a curated destination path.');
+  }
 
   const supabase = getSupabaseClient();
   // Database trigger handle_new_trip_owner() automatically creates the owner row in trip_members.
@@ -254,6 +261,7 @@ export async function createTrip(userId: string, input: CreateTripInput): Promis
       title,
       destination,
       description,
+      cover_image_url: coverImageUrl,
       emoji,
       start_date: input.startDate,
       end_date: input.endDate,
@@ -274,4 +282,61 @@ export async function createTrip(userId: string, input: CreateTripInput): Promis
   }
 
   return inserted.id;
+}
+
+export async function updateTrip(tripId: string, input: UpdateTripInput): Promise<void> {
+  const title = input.title.trim();
+  const destination = input.destination.trim();
+  const description = input.description.trim();
+  const emoji = input.emoji.trim() || '✈️';
+  const rawCover = input.coverImageUrl?.trim() ?? '';
+  const coverImageUrl = rawCover ? isSafeCoverImageUrl(rawCover) : null;
+
+  if (!title) {
+    throw new Error('Trip title is required.');
+  }
+  if (!destination) {
+    throw new Error('Trip destination is required.');
+  }
+  if (!input.startDate || !input.endDate) {
+    throw new Error('Trip start and end dates are required.');
+  }
+  if (input.endDate < input.startDate) {
+    throw new Error('End date must be on or after the start date.');
+  }
+  if (input.status !== 'planning' && input.status !== 'ongoing' && input.status !== 'completed') {
+    throw new Error('Select a valid trip status.');
+  }
+  if (!Number.isSafeInteger(input.totalBudgetMinor) || input.totalBudgetMinor < 0) {
+    throw new Error('Estimated budget must be a valid non-negative amount.');
+  }
+  if (rawCover && !coverImageUrl) {
+    throw new Error('Cover photo URL must use https://, http://, or a curated destination path.');
+  }
+
+  const supabase = getSupabaseClient();
+  const { data, error } = await supabase
+    .from('trips')
+    .update({
+      title,
+      destination,
+      description,
+      cover_image_url: coverImageUrl,
+      emoji,
+      start_date: input.startDate,
+      end_date: input.endDate,
+      status: input.status,
+      total_budget_minor: input.totalBudgetMinor,
+    })
+    .eq('id', tripId)
+    .select('id')
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(error.message || 'Unable to update trip details.');
+  }
+
+  if (!data) {
+    throw new Error('Unable to update this trip. Only active trip owners or admins can edit trip details.');
+  }
 }

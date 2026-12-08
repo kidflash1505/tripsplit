@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
+  Calendar,
   CheckCircle2,
   Compass,
   Eye,
@@ -9,6 +10,7 @@ import {
   Lock,
   Mail,
   MailCheck,
+  MapPin,
   Plane,
   Receipt,
   RefreshCw,
@@ -20,9 +22,18 @@ import { useAuth } from '../context/AuthContext';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card, CardContent } from '../components/ui/Card';
+import { DestinationImage } from '../components/ui/DestinationImage';
 import { Input } from '../components/ui/Input';
+import type { TripInvitePreview } from '../types/trip';
 
 type AuthMode = 'signin' | 'signup';
+
+export interface AuthViewProps {
+  initialMode?: AuthMode;
+  pendingJoinCode?: string | null;
+  pendingJoinPreview?: TripInvitePreview | null;
+  onCancelPendingJoin?: () => void;
+}
 
 interface PasswordFieldProps {
   id: string;
@@ -53,12 +64,12 @@ const PasswordField: React.FC<PasswordFieldProps> = ({
     <div className="w-full">
       <label
         htmlFor={id}
-        className="block text-xs font-semibold text-[#11145A] uppercase tracking-wider mb-1.5"
+        className="block text-[11px] font-bold text-ink uppercase tracking-wider mb-1.5"
       >
         {label}
       </label>
       <div className="relative flex items-center">
-        <span className="absolute left-3.5 text-[#172B4D]/50 pointer-events-none flex items-center">
+        <span className="absolute left-3.5 text-ink-muted pointer-events-none flex items-center">
           <Lock className="w-4 h-4" />
         </span>
         <input
@@ -69,24 +80,29 @@ const PasswordField: React.FC<PasswordFieldProps> = ({
           placeholder={placeholder}
           autoComplete={autoComplete}
           disabled={disabled}
-          className="w-full rounded-xl bg-white border border-[#BCDDFC] hover:border-[#90C6F8] text-sm text-[#172B4D] placeholder-[#172B4D]/40 transition-colors focus:outline-none focus:ring-2 focus:ring-[#11145A] focus:border-[#11145A] disabled:bg-[#F0F7FF] disabled:cursor-not-allowed pl-10 pr-11 py-2.5"
+          className="w-full rounded-xl bg-surface border border-border-main hover:border-border-strong text-sm text-ink placeholder:text-ink-muted/75 transition-colors focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand disabled:bg-subtle disabled:cursor-not-allowed pl-10 pr-11 py-2.5"
         />
         <button
           type="button"
           onClick={onToggleVisibility}
           disabled={disabled}
           aria-label={showPassword ? 'Hide password' : 'Show password'}
-          className="absolute right-3 text-[#172B4D]/60 hover:text-[#11145A] p-1 rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-[#11145A] disabled:opacity-40"
+          className="absolute right-3 text-ink-muted hover:text-ink p-1 rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-brand/30 disabled:opacity-40"
         >
           {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
         </button>
       </div>
-      {helperText && <p className="text-xs text-[#172B4D]/60 mt-1.5">{helperText}</p>}
+      {helperText && <p className="text-xs text-ink-muted mt-1.5">{helperText}</p>}
     </div>
   );
 };
 
-export const AuthView: React.FC = () => {
+export const AuthView: React.FC<AuthViewProps> = ({
+  initialMode = 'signin',
+  pendingJoinCode = null,
+  pendingJoinPreview = null,
+  onCancelPendingJoin,
+}) => {
   const {
     isConfigured,
     configError,
@@ -98,7 +114,7 @@ export const AuthView: React.FC = () => {
     resendConfirmationEmail,
   } = useAuth();
 
-  const [mode, setMode] = useState<AuthMode>('signin');
+  const [mode, setMode] = useState<AuthMode>(initialMode);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -113,6 +129,10 @@ export const AuthView: React.FC = () => {
 
   const [pendingConfirmationEmail, setPendingConfirmationEmail] = useState<string | null>(null);
   const [alreadyRegisteredHint, setAlreadyRegisteredHint] = useState(false);
+
+  useEffect(() => {
+    setMode(initialMode);
+  }, [initialMode]);
 
   const switchMode = (nextMode: AuthMode) => {
     setMode(nextMode);
@@ -234,120 +254,177 @@ export const AuthView: React.FC = () => {
   const activeSuccess = statusMessage ?? verificationMessage;
 
   return (
-    <div className="min-h-screen bg-[#E8F5FF] text-[#172B4D] flex items-center justify-center p-4 sm:p-6 lg:p-10 antialiased font-sans">
+    <div className="min-h-screen bg-canvas text-ink flex items-center justify-center p-4 sm:p-6 lg:p-10 antialiased font-sans">
       <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        {/* Left Brand / Context Column */}
-        <div className="lg:col-span-5 bg-[#11145A] text-white rounded-3xl p-7 sm:p-9 flex flex-col justify-between shadow-[0_20px_50px_-15px_rgba(17,20,90,0.4)] relative overflow-hidden">
-          <div className="absolute -right-12 -top-12 w-48 h-48 rounded-full bg-[#1D237A]/60 blur-2xl pointer-events-none" />
-          <div className="absolute -left-10 -bottom-14 w-44 h-44 rounded-full bg-[#F28C28]/15 blur-2xl pointer-events-none" />
+        {/* Left Photographic Editorial Brand Column */}
+        <div className="lg:col-span-5 relative rounded-3xl p-7 sm:p-9 flex flex-col justify-between overflow-hidden text-white shadow-xl hero-gradient min-h-[380px]">
+          <DestinationImage
+            coverImageUrl={pendingJoinPreview?.trip?.coverImageUrl ?? '/images/destinations/udaipur.jpg'}
+            destination={pendingJoinPreview?.trip?.destination ?? 'Udaipur, India'}
+            title={pendingJoinPreview?.trip?.title ?? 'Explore Together'}
+            priority
+            className="absolute inset-0 w-full h-full object-cover opacity-40"
+          />
+          <div className="absolute inset-0 bg-gradient-to-br from-black/75 via-black/60 to-black/80 pointer-events-none" />
 
           <div className="relative z-10">
             <div className="flex items-center gap-3 mb-7">
-              <div className="w-11 h-11 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center shadow-sm">
-                <Plane className="w-5 h-5 text-[#F28C28] -rotate-45" />
+              <div className="w-11 h-11 rounded-2xl bg-white/15 backdrop-blur-md border border-white/20 flex items-center justify-center shadow-sm">
+                <Plane className="w-5 h-5 text-white -rotate-45" />
               </div>
               <div>
-                <h1 className="text-2xl font-extrabold tracking-tight leading-none">
-                  Trip<span className="text-[#F28C28]">Split</span>
+                <h1 className="font-display text-3xl leading-none text-white">
+                  Trip<span className="text-[#F4A261]">Split</span>
                 </h1>
-                <p className="text-xs text-[#D9EEFF]/80 mt-1 font-medium">
-                  Travel & Split Smart
+                <p className="text-xs text-white/80 mt-1 font-medium">
+                  Travel Discovery &amp; Shared Ledgers
                 </p>
               </div>
             </div>
 
-            <Badge variant="orange" size="md">
-              Multi-User Workspace
-            </Badge>
-
-            <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight mt-4 leading-snug">
-              Plan every stop. Split every shared expense fairly.
+            <h2 className="font-display text-3xl sm:text-4xl leading-tight text-white">
+              Plan every stop. Split every shared rupee cleanly.
             </h2>
-            <p className="text-sm text-[#D9EEFF]/85 mt-3 leading-relaxed">
-              Sign in with your verified TripSplit account to manage collaborative itineraries,
-              partial-trip participation, and transparent group settlements.
+            <p className="text-sm text-white/85 mt-3 leading-relaxed">
+              Coordinate multi-stop itineraries across Goa, Manali, Jaipur, Kerala, and beyond with
+              shareable trip invites and attendance-aware expense splitting.
             </p>
 
             <div className="mt-7 space-y-3.5">
               <div className="flex items-start gap-3">
-                <div className="w-8 h-8 rounded-xl bg-white/10 text-[#F28C28] flex items-center justify-center shrink-0 mt-0.5">
+                <div className="w-8 h-8 rounded-xl bg-white/15 text-[#F4A261] flex items-center justify-center shrink-0 mt-0.5 border border-white/15">
                   <Compass className="w-4 h-4" />
                 </div>
                 <div>
                   <p className="text-xs font-bold text-white">Multi-Stop Route Planning</p>
-                  <p className="text-xs text-[#D9EEFF]/75">
-                    Track stops, transport legs, and when travelers join or depart mid-trip.
+                  <p className="text-xs text-white/75">
+                    Organize chronological stops, transport legs, and partial-trip travel dates.
                   </p>
                 </div>
               </div>
 
               <div className="flex items-start gap-3">
-                <div className="w-8 h-8 rounded-xl bg-white/10 text-[#F28C28] flex items-center justify-center shrink-0 mt-0.5">
+                <div className="w-8 h-8 rounded-xl bg-white/15 text-[#F4A261] flex items-center justify-center shrink-0 mt-0.5 border border-white/15">
                   <Receipt className="w-4 h-4" />
                 </div>
                 <div>
-                  <p className="text-xs font-bold text-white">Fair Expense Snapshots</p>
-                  <p className="text-xs text-[#D9EEFF]/75">
-                    Equal or exact minor-unit splits respecting traveler attendance boundaries.
+                  <p className="text-xs font-bold text-white">Exact Minor-Unit Splits</p>
+                  <p className="text-xs text-white/75">
+                    Equal or custom splits that automatically respect who joined when.
                   </p>
                 </div>
               </div>
 
               <div className="flex items-start gap-3">
-                <div className="w-8 h-8 rounded-xl bg-white/10 text-[#F28C28] flex items-center justify-center shrink-0 mt-0.5">
+                <div className="w-8 h-8 rounded-xl bg-white/15 text-[#F4A261] flex items-center justify-center shrink-0 mt-0.5 border border-white/15">
                   <Scale className="w-4 h-4" />
                 </div>
                 <div>
-                  <p className="text-xs font-bold text-white">Verified Access & Settlements</p>
-                  <p className="text-xs text-[#D9EEFF]/75">
-                    Row-level security backed by verified Supabase email identity.
+                  <p className="text-xs font-bold text-white">Protected Group Access</p>
+                  <p className="text-xs text-white/75">
+                    Invite links and row-level database security keep group records private.
                   </p>
                 </div>
               </div>
             </div>
           </div>
 
-          <div className="relative z-10 mt-8 pt-5 border-t border-white/15 flex items-center gap-2 text-xs text-[#D9EEFF]/80">
-            <ShieldCheck className="w-4 h-4 text-[#F28C28] shrink-0" />
-            <span>Email verification is required for all new TripSplit accounts.</span>
+          <div className="relative z-10 mt-8 pt-5 border-t border-white/15 flex items-center gap-2 text-xs text-white/80">
+            <ShieldCheck className="w-4 h-4 text-[#F4A261] shrink-0" />
+            <span>Protected by Supabase authentication and Row-Level Security.</span>
           </div>
         </div>
 
         {/* Right Auth Card Column */}
         <div className="lg:col-span-7 flex items-center">
           <Card className="w-full">
-            <CardContent className="p-6 sm:p-8 lg:p-10">
+            <CardContent className="p-6 sm:p-8 lg:p-10 space-y-5">
+              {/* Pending Join Flow Context Banner */}
+              {pendingJoinCode && (
+                <div className="p-4 rounded-2xl bg-subtle border border-border-main flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="orange" size="sm">
+                        Pending Join Invite
+                      </Badge>
+                      <span className="font-mono text-xs font-bold text-ink">
+                        {pendingJoinCode}
+                      </span>
+                    </div>
+                    {pendingJoinPreview?.trip ? (
+                      <>
+                        <p className="font-display text-base text-ink truncate">
+                          Sign in to join {pendingJoinPreview.trip.title}
+                        </p>
+                        <p className="text-xs text-ink-secondary flex flex-wrap items-center gap-x-3 gap-y-1">
+                          <span className="inline-flex items-center gap-1">
+                            <MapPin className="w-3 h-3 text-accent" />
+                            <span>{pendingJoinPreview.trip.destination}</span>
+                          </span>
+                          <span className="inline-flex items-center gap-1 font-mono">
+                            <Calendar className="w-3 h-3 text-brand" />
+                            <span>
+                              {pendingJoinPreview.trip.startDate} → {pendingJoinPreview.trip.endDate}
+                            </span>
+                          </span>
+                        </p>
+                      </>
+                    ) : (
+                      <p className="text-xs text-ink-secondary">
+                        Sign in or create an account to resume joining with invite code{' '}
+                        <strong className="font-mono text-ink">{pendingJoinCode}</strong>.
+                      </p>
+                    )}
+                  </div>
+                  {onCancelPendingJoin && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={onCancelPendingJoin}
+                      className="shrink-0 self-start sm:self-center"
+                    >
+                      Back to Invite
+                    </Button>
+                  )}
+                </div>
+              )}
+
               {!isConfigured ? (
                 <div className="space-y-5">
-                  <div className="w-12 h-12 rounded-2xl bg-[#F28C28]/15 text-[#B65B0A] flex items-center justify-center">
+                  <div className="w-12 h-12 rounded-2xl bg-warning-bg border border-warning-border text-warning flex items-center justify-center">
                     <AlertCircle className="w-6 h-6" />
                   </div>
                   <div>
-                    <h2 className="text-xl font-extrabold text-[#11145A]">
+                    <h2 className="font-display text-2xl text-ink">
                       Supabase Configuration Required
                     </h2>
-                    <p className="text-sm text-[#172B4D]/75 mt-1.5 leading-relaxed">
+                    <p className="text-sm text-ink-secondary mt-1.5 leading-relaxed">
                       Authentication cannot start until your frontend environment variables are
-                      configured in <code className="font-mono text-xs bg-[#E8F5FF] px-1.5 py-0.5 rounded">.env.local</code>.
+                      configured in{' '}
+                      <code className="font-mono text-xs bg-subtle px-1.5 py-0.5 rounded">
+                        .env.local
+                      </code>
+                      .
                     </p>
                   </div>
 
                   {configError && (
                     <div
                       role="alert"
-                      className="p-4 rounded-xl bg-[#DC4C4C]/10 border border-[#DC4C4C]/30 text-xs text-[#B52F2F] font-medium"
+                      className="p-4 rounded-xl bg-negative-bg border border-negative-border text-xs text-negative font-medium"
                     >
                       {configError}
                     </div>
                   )}
 
-                  <div className="p-4 rounded-xl bg-[#F7FBFF] border border-[#BCDDFC] space-y-2 text-xs text-[#172B4D]/80">
-                    <p className="font-bold text-[#11145A]">Add to .env.local and restart Vite:</p>
-                    <pre className="font-mono text-[11px] bg-white p-3 rounded-lg border border-[#BCDDFC]/70 overflow-x-auto text-[#11145A]">
+                  <div className="p-4 rounded-xl bg-subtle/70 border border-border-main space-y-2 text-xs text-ink-secondary">
+                    <p className="font-bold text-ink">Add to .env.local and restart Vite:</p>
+                    <pre className="font-mono text-[11px] bg-surface p-3 rounded-lg border border-border-main overflow-x-auto text-ink">
 {`VITE_SUPABASE_URL="https://your-project-ref.supabase.co"
 VITE_SUPABASE_PUBLISHABLE_KEY="sb_publishable_your_key_here"`}
                     </pre>
-                    <p className="text-[11px] text-[#172B4D]/65">
+                    <p className="text-[11px] text-ink-muted">
                       Never expose a Supabase service-role or secret key in frontend variables.
                     </p>
                   </div>
@@ -355,31 +432,30 @@ VITE_SUPABASE_PUBLISHABLE_KEY="sb_publishable_your_key_here"`}
               ) : pendingConfirmationEmail ? (
                 <div className="space-y-6">
                   <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 rounded-2xl bg-[#16A36A]/15 text-[#117C50] flex items-center justify-center shrink-0">
+                    <div className="w-12 h-12 rounded-2xl bg-positive-bg border border-positive-border text-positive flex items-center justify-center shrink-0">
                       <MailCheck className="w-6 h-6" />
                     </div>
                     <div>
                       <Badge variant="green" size="sm">
                         Email Confirmation Required
                       </Badge>
-                      <h2 className="text-xl font-extrabold text-[#11145A] mt-1">
+                      <h2 className="font-display text-2xl text-ink mt-1">
                         Check your inbox to verify your account
                       </h2>
                     </div>
                   </div>
 
-                  <div className="p-4 rounded-2xl bg-[#E8F5FF]/80 border border-[#BCDDFC] space-y-2 text-sm text-[#172B4D]">
+                  <div className="p-4 rounded-2xl bg-subtle/70 border border-border-main space-y-2 text-sm text-ink">
                     <p>
                       We sent a confirmation link to{' '}
-                      <span className="font-bold text-[#11145A]">{pendingConfirmationEmail}</span>.
+                      <span className="font-bold">{pendingConfirmationEmail}</span>.
                     </p>
-                    <p className="text-xs text-[#172B4D]/75 leading-relaxed">
-                      Because email verification is enabled for TripSplit, your account is not
-                      signed in yet. Open the link in that email to verify your address, then return
-                      here to sign in.
+                    <p className="text-xs text-ink-secondary leading-relaxed">
+                      Open the link in that email to verify your address, then return here to sign
+                      in{pendingJoinCode ? ' and complete joining your trip' : ''}.
                     </p>
                     {alreadyRegisteredHint && (
-                      <p className="text-xs text-[#B65B0A] bg-[#F28C28]/10 border border-[#F28C28]/30 rounded-lg p-2.5 mt-2">
+                      <p className="text-xs text-warning bg-warning-bg border border-warning-border rounded-lg p-2.5 mt-2">
                         If this email already belongs to a confirmed account, try signing in directly
                         with your password.
                       </p>
@@ -389,7 +465,7 @@ VITE_SUPABASE_PUBLISHABLE_KEY="sb_publishable_your_key_here"`}
                   {activeError && (
                     <div
                       role="alert"
-                      className="p-3.5 rounded-xl bg-[#DC4C4C]/10 border border-[#DC4C4C]/30 text-xs text-[#B52F2F] font-medium flex items-start gap-2.5"
+                      className="p-3.5 rounded-xl bg-negative-bg border border-negative-border text-xs text-negative font-medium flex items-start gap-2.5"
                     >
                       <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                       <span>{activeError}</span>
@@ -399,7 +475,7 @@ VITE_SUPABASE_PUBLISHABLE_KEY="sb_publishable_your_key_here"`}
                   {activeSuccess && (
                     <div
                       role="status"
-                      className="p-3.5 rounded-xl bg-[#16A36A]/10 border border-[#16A36A]/30 text-xs text-[#117C50] font-medium flex items-start gap-2.5"
+                      className="p-3.5 rounded-xl bg-positive-bg border border-positive-border text-xs text-positive font-medium flex items-start gap-2.5"
                     >
                       <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
                       <span>{activeSuccess}</span>
@@ -436,10 +512,10 @@ VITE_SUPABASE_PUBLISHABLE_KEY="sb_publishable_your_key_here"`}
                   {/* Mode Switcher */}
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                     <div>
-                      <h2 className="text-2xl font-extrabold text-[#11145A] tracking-tight">
+                      <h2 className="font-display text-3xl text-ink tracking-tight">
                         {mode === 'signin' ? 'Welcome back' : 'Create your account'}
                       </h2>
-                      <p className="text-xs sm:text-sm text-[#172B4D]/70 mt-1">
+                      <p className="text-xs sm:text-sm text-ink-secondary mt-1">
                         {mode === 'signin'
                           ? 'Sign in with your verified email and password.'
                           : 'Sign up and confirm your email address to join TripSplit.'}
@@ -447,7 +523,7 @@ VITE_SUPABASE_PUBLISHABLE_KEY="sb_publishable_your_key_here"`}
                     </div>
 
                     <div
-                      className="inline-flex p-1 rounded-xl bg-[#E8F5FF] border border-[#BCDDFC] shrink-0 self-start"
+                      className="inline-flex p-1 rounded-xl bg-subtle border border-border-main shrink-0 self-start"
                       role="tablist"
                       aria-label="Authentication mode"
                     >
@@ -458,8 +534,8 @@ VITE_SUPABASE_PUBLISHABLE_KEY="sb_publishable_your_key_here"`}
                         onClick={() => switchMode('signin')}
                         className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
                           mode === 'signin'
-                            ? 'bg-[#11145A] text-white shadow-xs'
-                            : 'text-[#11145A]/70 hover:text-[#11145A]'
+                            ? 'bg-brand text-brand-fg shadow-xs'
+                            : 'text-ink-secondary hover:text-ink'
                         }`}
                       >
                         Sign In
@@ -471,8 +547,8 @@ VITE_SUPABASE_PUBLISHABLE_KEY="sb_publishable_your_key_here"`}
                         onClick={() => switchMode('signup')}
                         className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
                           mode === 'signup'
-                            ? 'bg-[#11145A] text-white shadow-xs'
-                            : 'text-[#11145A]/70 hover:text-[#11145A]'
+                            ? 'bg-brand text-brand-fg shadow-xs'
+                            : 'text-ink-secondary hover:text-ink'
                         }`}
                       >
                         Sign Up
@@ -484,7 +560,7 @@ VITE_SUPABASE_PUBLISHABLE_KEY="sb_publishable_your_key_here"`}
                   {activeSuccess && (
                     <div
                       role="status"
-                      className="p-3.5 rounded-xl bg-[#16A36A]/10 border border-[#16A36A]/30 text-xs text-[#117C50] font-medium flex items-start gap-2.5"
+                      className="p-3.5 rounded-xl bg-positive-bg border border-positive-border text-xs text-positive font-medium flex items-start gap-2.5"
                     >
                       <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
                       <span>{activeSuccess}</span>
@@ -494,7 +570,7 @@ VITE_SUPABASE_PUBLISHABLE_KEY="sb_publishable_your_key_here"`}
                   {activeError && (
                     <div
                       role="alert"
-                      className="p-3.5 rounded-xl bg-[#DC4C4C]/10 border border-[#DC4C4C]/30 text-xs text-[#B52F2F] font-medium space-y-2.5"
+                      className="p-3.5 rounded-xl bg-negative-bg border border-negative-border text-xs text-negative font-medium space-y-2.5"
                     >
                       <div className="flex items-start gap-2.5">
                         <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -517,7 +593,6 @@ VITE_SUPABASE_PUBLISHABLE_KEY="sb_publishable_your_key_here"`}
                     </div>
                   )}
 
-                  {/* Form */}
                   {mode === 'signin' ? (
                     <form onSubmit={handleSignInSubmit} className="space-y-4" noValidate>
                       <Input
@@ -552,15 +627,15 @@ VITE_SUPABASE_PUBLISHABLE_KEY="sb_publishable_your_key_here"`}
                         isLoading={isSubmitting}
                         className="w-full mt-2"
                       >
-                        Sign In to TripSplit
+                        {pendingJoinCode ? 'Sign In & Continue to Trip Invite' : 'Sign In to TripSplit'}
                       </Button>
 
-                      <p className="text-center text-xs text-[#172B4D]/70 pt-2">
+                      <p className="text-center text-xs text-ink-secondary pt-2">
                         Need a TripSplit account?{' '}
                         <button
                           type="button"
                           onClick={() => switchMode('signup')}
-                          className="font-bold text-[#11145A] hover:text-[#F28C28] underline underline-offset-2"
+                          className="font-bold text-brand hover:text-accent underline underline-offset-2"
                         >
                           Create one now
                         </button>
@@ -574,7 +649,7 @@ VITE_SUPABASE_PUBLISHABLE_KEY="sb_publishable_your_key_here"`}
                         type="text"
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
-                        placeholder="Alex Rivera"
+                        placeholder="Aarav Sharma"
                         autoComplete="name"
                         leftIcon={<UserIcon className="w-4 h-4" />}
                         disabled={isSubmitting}
@@ -619,7 +694,7 @@ VITE_SUPABASE_PUBLISHABLE_KEY="sb_publishable_your_key_here"`}
                         disabled={isSubmitting}
                       />
 
-                      <div className="p-3 rounded-xl bg-[#F7FBFF] border border-[#BCDDFC]/80 text-[11px] text-[#172B4D]/75 leading-relaxed">
+                      <div className="p-3 rounded-xl bg-subtle/60 border border-border-main text-[11px] text-ink-secondary leading-relaxed">
                         You will receive a verification link by email before you can sign in or
                         accept email-based trip invitations.
                       </div>
@@ -634,12 +709,12 @@ VITE_SUPABASE_PUBLISHABLE_KEY="sb_publishable_your_key_here"`}
                         Create Account
                       </Button>
 
-                      <p className="text-center text-xs text-[#172B4D]/70 pt-2">
+                      <p className="text-center text-xs text-ink-secondary pt-2">
                         Already verified your account?{' '}
                         <button
                           type="button"
                           onClick={() => switchMode('signin')}
-                          className="font-bold text-[#11145A] hover:text-[#F28C28] underline underline-offset-2"
+                          className="font-bold text-brand hover:text-accent underline underline-offset-2"
                         >
                           Sign in
                         </button>

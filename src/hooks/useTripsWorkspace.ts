@@ -2,8 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { fetchCurrentUserProfile, updateCurrentUserProfile } from '../services/profileService';
-import { createTrip, fetchUserTripsWithMembers } from '../services/tripsService';
-import type { CreateTripInput, Profile, Trip, UpdateProfileInput } from '../types/trip';
+import { createTrip, fetchUserTripsWithMembers, updateTrip } from '../services/tripsService';
+import type {
+  CreateTripInput,
+  Profile,
+  Trip,
+  UpdateProfileInput,
+  UpdateTripInput,
+} from '../types/trip';
 
 const ACTIVE_TRIP_STORAGE_PREFIX = 'tripsplit:active-trip:';
 const REALTIME_DEBOUNCE_MS = 300;
@@ -73,6 +79,7 @@ export interface UseTripsWorkspaceResult {
   refreshTrips: (options?: { selectTripId?: string; silent?: boolean }) => Promise<Trip[]>;
   retryAll: () => Promise<void>;
   createNewTrip: (input: CreateTripInput) => Promise<Trip | null>;
+  editTrip: (tripId: string, input: UpdateTripInput) => Promise<Trip | null>;
   updateProfile: (input: UpdateProfileInput) => Promise<Profile>;
 }
 
@@ -263,6 +270,16 @@ export function useTripsWorkspace(user: User): UseTripsWorkspaceResult {
     [userId, refreshTrips, clearRealtimeDebounce],
   );
 
+  const editTrip = useCallback(
+    async (tripId: string, input: UpdateTripInput): Promise<Trip | null> => {
+      await updateTrip(tripId, input);
+      clearRealtimeDebounce();
+      const updatedTrips = await refreshTrips({ selectTripId: tripId, silent: true });
+      return updatedTrips.find((trip) => trip.id === tripId) ?? null;
+    },
+    [refreshTrips, clearRealtimeDebounce],
+  );
+
   const updateProfile = useCallback(
     async (input: UpdateProfileInput): Promise<Profile> => {
       const updatedProfile = await updateCurrentUserProfile(userId, input);
@@ -294,6 +311,7 @@ export function useTripsWorkspace(user: User): UseTripsWorkspaceResult {
     refreshTrips,
     retryAll,
     createNewTrip,
+    editTrip,
     updateProfile,
   };
 }

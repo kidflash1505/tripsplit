@@ -72,11 +72,11 @@ export const SettleModal: React.FC<SettleModalProps> = ({
     >
       {isDone ? (
         <div className="py-8 text-center space-y-3">
-          <div className="w-12 h-12 rounded-full bg-[#16A36A]/10 text-[#16A36A] flex items-center justify-center mx-auto">
+          <div className="w-12 h-12 rounded-full bg-positive-bg text-positive flex items-center justify-center mx-auto border border-positive-border">
             <CheckCircle2 className="w-7 h-7" />
           </div>
-          <h4 className="text-base font-bold text-[#11145A]">Settlement Recorded!</h4>
-          <p className="text-xs text-[#172B4D]/70">
+          <h4 className="font-display text-lg text-ink">Settlement Recorded!</h4>
+          <p className="text-xs text-ink-secondary">
             The balance between {currentTx && getMemberName(currentTx.fromMemberId)} and{' '}
             {currentTx && getMemberName(currentTx.toMemberId)} has been updated.
           </p>
@@ -94,26 +94,26 @@ export const SettleModal: React.FC<SettleModalProps> = ({
           />
 
           {currentTx && (
-            <div className="p-4 bg-[#D9EEFF]/40 rounded-xl border border-[#BCDDFC] flex items-center justify-between">
+            <div className="p-4 bg-subtle rounded-xl border border-border-main flex items-center justify-between">
               <div>
-                <p className="text-[11px] uppercase tracking-wider text-[#172B4D]/60 font-semibold">
+                <p className="text-[11px] uppercase tracking-wider text-ink-muted font-semibold">
                   Sender (Payer)
                 </p>
-                <p className="text-sm font-bold text-[#11145A]">
+                <p className="text-sm font-bold text-ink">
                   {getMemberName(currentTx.fromMemberId)}
                 </p>
               </div>
               <div className="flex flex-col items-center px-3">
-                <span className="text-xs font-mono font-bold text-[#16A36A] tabular-nums">
+                <span className="text-xs font-mono font-bold text-positive tabular-nums">
                   {currency} {currentTx.amount.toFixed(2)}
                 </span>
-                <ArrowRight className="w-4 h-4 text-[#11145A]" />
+                <ArrowRight className="w-4 h-4 text-ink" />
               </div>
               <div className="text-right">
-                <p className="text-[11px] uppercase tracking-wider text-[#172B4D]/60 font-semibold">
+                <p className="text-[11px] uppercase tracking-wider text-ink-muted font-semibold">
                   Recipient
                 </p>
-                <p className="text-sm font-bold text-[#11145A]">
+                <p className="text-sm font-bold text-ink">
                   {getMemberName(currentTx.toMemberId)}
                 </p>
               </div>

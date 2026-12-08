@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - review/database-schema
+      - 'feature/**'
   pull_request:
     branches:
       - review/database-schema
+      - vercel-production
   workflow_dispatch:
 
 permissions:
@@ -26,10 +28,41 @@ jobs:
           node-version: '22'
 
       - name: Install dependencies
-        run: npm install
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          elif [ -f yarn.lock ]; then
+            yarn install --frozen-lockfile
+          elif [ -f pnpm-lock.yaml ]; then
+            pnpm install --frozen-lockfile
+          else
+            echo "No lockfile committed in repository; running npm install without modifying package.json."
+            npm install --no-audit --no-fund
+          fi
 
       - name: TypeScript typecheck
         run: npm run lint
 
       - name: Production build
         run: npm run build
+
+      - name: Run Node test suites
+        run: |
+          node --experimental-strip-types tests/memberAndRouteRules.test.ts
+          node --experimental-strip-types tests/expenseSplitting.test.ts
+          node --experimental-strip-types tests/expenseAttendance.test.ts
+          node --experimental-strip-types tests/expenseSnapshot.test.ts
+          node --experimental-strip-types tests/upgradeFeatures.test.ts
+
+      - name: Verify build output and static safeguards
+        run: |
+          test -f dist/index.html
+          for img in goa manali jaipur kerala udaipur varanasi kashmir mountains beach city default-travel; do
+            test -s "dist/images/destinations/${img}.jpg"
+          done
+          node --input-type=module -e "import { readFileSync } from 'node:fs'; JSON.parse(readFileSync('vercel.json', 'utf8')); console.log('vercel.json valid');"
+          if grep -rnE "signInWithOAuth|provider:[[:space:]]*['\"]google" src/ supabase/; then
+            echo "Unexpected Google OAuth reference found"
+            exit 1
+          fi
+          echo "All build output and static safeguard checks passed."

@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { AlertCircle, Loader2, Plane, X } from 'lucide-react';
 import { Sidebar } from './components/navigation/Sidebar';
@@ -11,24 +11,37 @@ import { RoutePlannerView } from './pages/RoutePlannerView';
 import { ExpensesView } from './pages/ExpensesView';
 import { LiveBalancesView } from './pages/LiveBalancesView';
 import { AnalyticsSettlementView } from './pages/AnalyticsSettlementView';
+import { AppearanceSettingsView } from './pages/AppearanceSettingsView';
 import { AuthView } from './pages/AuthView';
+import { JoinTripView } from './pages/JoinTripView';
 import { CreateTripModal } from './components/modals/CreateTripModal';
 import { EditProfileModal } from './components/modals/EditProfileModal';
+import { JoinTripModal } from './components/modals/JoinTripModal';
 import { Button } from './components/ui/Button';
 import { useAuth } from './context/AuthContext';
+import { useTheme } from './context/ThemeContext';
 import { useTripExpenses } from './hooks/useTripExpenses';
 import { useTripMembers } from './hooks/useTripMembers';
 import { useTripRoute } from './hooks/useTripRoute';
 import { useTripsWorkspace } from './hooks/useTripsWorkspace';
+import type { DestinationPhotoPreset } from './lib/destinationImages';
+import {
+  clearPendingJoinCode,
+  extractJoinCodeFromLocation,
+  readPendingJoinCode,
+} from './lib/joinRoute';
 import { sortTripStops } from './lib/routeFormatting';
 import type {
   CreateExpenseInput,
   CreateTripInput,
   NavigationPage,
+  Trip,
+  TripInvitePreview,
   TripLeg,
   TripStop,
   UpdateExpenseInput,
   UpdateProfileInput,
+  UpdateTripInput,
 } from './types/trip';
 
 interface TripSplitWorkspaceProps {
@@ -37,6 +50,8 @@ interface TripSplitWorkspaceProps {
   isSigningOut: boolean;
   signOutError: string | null;
   onDismissSignOutError: () => void;
+  requestedTripId?: string | null;
+  onConsumeRequestedTrip?: () => void;
 }
 
 function countConsecutiveLegs(stops: TripStop[], legs: TripLeg[]): number {
@@ -73,9 +88,15 @@ function TripSplitWorkspace({
   isSigningOut,
   signOutError,
   onDismissSignOutError,
+  requestedTripId = null,
+  onConsumeRequestedTrip,
 }: TripSplitWorkspaceProps) {
   const [currentPage, setCurrentPage] = useState<NavigationPage>('dashboard');
   const [isCreateTripOpen, setIsCreateTripOpen] = useState(false);
+  const [editingTrip, setEditingTrip] = useState<Trip | null>(null);
+  const [createTripPreset, setCreateTripPreset] =
+    useState<DestinationPhotoPreset | null>(null);
+  const [isJoinTripOpen, setIsJoinTripOpen] = useState(false);
   const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
 
   const {
@@ -91,6 +112,7 @@ function TripSplitWorkspace({
     refreshTrips,
     retryAll,
     createNewTrip,
+    editTrip,
     updateProfile,
   } = useTripsWorkspace(user);
 
@@ -159,12 +181,65 @@ function TripSplitWorkspace({
     canReadExpenses: canReadActiveRoute,
   });
 
+  useEffect(() => {
+    if (!requestedTripId) {
+      return;
+    }
+    let isCancelled = false;
+    void (async () => {
+      await refreshTrips({ selectTripId: requestedTripId });
+      if (!isCancelled) {
+        setCurrentPage('trip-overview');
+        onConsumeRequestedTrip?.();
+      }
+    })();
+    return () => {
+      isCancelled = true;
+    };
+  }, [requestedTripId, refreshTrips, onConsumeRequestedTrip]);
+
+  const handleOpenCreateTrip = useCallback(
+    (preset: DestinationPhotoPreset | null = null) => {
+      setEditingTrip(null);
+      setCreateTripPreset(preset);
+      setIsCreateTripOpen(true);
+    },
+    [],
+  );
+
+  const handleOpenEditTrip = useCallback((tripToEdit: Trip) => {
+    setEditingTrip(tripToEdit);
+    setCreateTripPreset(null);
+    setIsCreateTripOpen(true);
+  }, []);
+
+  const handleCloseCreateOrEditTrip = useCallback(() => {
+    setIsCreateTripOpen(false);
+    setEditingTrip(null);
+    setCreateTripPreset(null);
+  }, []);
+
   const handleCreateTrip = async (input: CreateTripInput) => {
     const createdTrip = await createNewTrip(input);
     if (createdTrip) {
       setCurrentPage('trip-overview');
     }
   };
+
+  const handleUpdateTrip = async (tripId: string, input: UpdateTripInput) => {
+    const updatedTrip = await editTrip(tripId, input);
+    if (updatedTrip) {
+      setCurrentPage('trip-overview');
+    }
+  };
+
+  const handleJoinedViaModal = useCallback(
+    async (tripId: string) => {
+      await refreshTrips({ selectTripId: tripId });
+      setCurrentPage('trip-overview');
+    },
+    [refreshTrips],
+  );
 
   const handleSaveProfile = async (input: UpdateProfileInput) => {
     await updateProfile(input);
@@ -185,7 +260,7 @@ function TripSplitWorkspace({
   );
 
   return (
-    <div className="min-h-screen bg-[#F0F7FF] text-[#0B1238] flex flex-col lg:flex-row antialiased font-sans">
+    <div className="min-h-screen bg-canvas text-ink flex flex-col lg:flex-row antialiased font-sans">
       {/* Desktop Sidebar */}
       <Sidebar
         currentPage={currentPage}
@@ -194,7 +269,8 @@ function TripSplitWorkspace({
         trips={trips}
         isTripsLoading={isTripsLoading}
         onSelectTrip={selectTrip}
-        onOpenCreateTrip={() => setIsCreateTripOpen(true)}
+        onOpenCreateTrip={() => handleOpenCreateTrip()}
+        onOpenJoinTrip={() => setIsJoinTripOpen(true)}
         userDisplayName={displayName}
         userEmail={email}
         userAvatarUrl={avatarUrl}
@@ -213,7 +289,8 @@ function TripSplitWorkspace({
           trips={trips}
           isTripsLoading={isTripsLoading}
           onSelectTrip={selectTrip}
-          onOpenCreateTrip={() => setIsCreateTripOpen(true)}
+          onOpenCreateTrip={() => handleOpenCreateTrip()}
+          onOpenJoinTrip={() => setIsJoinTripOpen(true)}
           userDisplayName={displayName}
           userEmail={email}
           userAvatarUrl={avatarUrl}
@@ -226,7 +303,9 @@ function TripSplitWorkspace({
         <Header
           currentPage={currentPage}
           activeTrip={activeTrip}
-          onOpenCreateTrip={() => setIsCreateTripOpen(true)}
+          onNavigate={setCurrentPage}
+          onOpenJoinTrip={() => setIsJoinTripOpen(true)}
+          onOpenCreateTrip={() => handleOpenCreateTrip()}
           onOpenEditProfile={() => setIsEditProfileOpen(true)}
           onSignOut={onSignOut}
           isSigningOut={isSigningOut}
@@ -237,17 +316,17 @@ function TripSplitWorkspace({
           {signOutError && (
             <div
               role="alert"
-              className="mb-4 p-3.5 rounded-2xl bg-[#FFF1F2] border border-[#FECDD3] text-xs text-[#BE123C] font-medium flex items-center justify-between gap-3"
+              className="mb-4 p-3.5 rounded-2xl bg-negative-bg border border-negative-border text-xs text-negative font-medium flex items-center justify-between gap-3"
             >
               <div className="flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 text-[#E11D48] shrink-0" />
+                <AlertCircle className="w-4 h-4 text-negative shrink-0" />
                 <span>Sign out failed: {signOutError}</span>
               </div>
               <button
                 type="button"
                 onClick={onDismissSignOutError}
                 aria-label="Dismiss sign out error"
-                className="p-1 rounded-lg hover:bg-[#E11D48]/15"
+                className="p-1 rounded-lg hover:bg-negative/10"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -257,10 +336,10 @@ function TripSplitWorkspace({
           {profileError && !isProfileLoading && (
             <div
               role="alert"
-              className="mb-4 p-3.5 rounded-2xl bg-[#FFF1F2] border border-[#FECDD3] text-xs text-[#BE123C] font-medium flex items-center justify-between gap-3"
+              className="mb-4 p-3.5 rounded-2xl bg-negative-bg border border-negative-border text-xs text-negative font-medium flex items-center justify-between gap-3"
             >
               <div className="flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 text-[#E11D48] shrink-0" />
+                <AlertCircle className="w-4 h-4 text-negative shrink-0" />
                 <span>Could not load your saved profile: {profileError}</span>
               </div>
               <Button variant="outline" size="sm" onClick={() => void refreshProfile()}>
@@ -272,10 +351,10 @@ function TripSplitWorkspace({
           {tripsError && trips.length > 0 && !isTripsLoading && (
             <div
               role="alert"
-              className="mb-4 p-3.5 rounded-2xl bg-[#FFF1F2] border border-[#FECDD3] text-xs text-[#BE123C] font-medium flex items-center justify-between gap-3"
+              className="mb-4 p-3.5 rounded-2xl bg-negative-bg border border-negative-border text-xs text-negative font-medium flex items-center justify-between gap-3"
             >
               <div className="flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 text-[#E11D48] shrink-0" />
+                <AlertCircle className="w-4 h-4 text-negative shrink-0" />
                 <span>Failed to refresh trips: {tripsError}</span>
               </div>
               <Button variant="outline" size="sm" onClick={() => void retryAll()}>
@@ -296,7 +375,9 @@ function TripSplitWorkspace({
               onRetry={() => void retryAll()}
               onNavigate={setCurrentPage}
               onSelectTrip={selectTrip}
-              onOpenCreateTrip={() => setIsCreateTripOpen(true)}
+              onOpenCreateTrip={() => handleOpenCreateTrip()}
+              onOpenJoinTrip={() => setIsJoinTripOpen(true)}
+              onStartTripFromDestination={(preset) => handleOpenCreateTrip(preset)}
               onAcceptInvite={acceptInvite}
             />
           )}
@@ -304,13 +385,15 @@ function TripSplitWorkspace({
           {currentPage === 'my-trips' && (
             <MyTripsView
               trips={trips}
+              activeTripId={activeTrip?.id ?? null}
               isLoading={isTripsLoading}
               error={tripsError}
               acceptingTripId={acceptingTripId}
               onRetry={() => void retryAll()}
               onSelectTrip={selectTrip}
               onNavigate={setCurrentPage}
-              onOpenCreateTrip={() => setIsCreateTripOpen(true)}
+              onOpenCreateTrip={() => handleOpenCreateTrip()}
+              onOpenJoinTrip={() => setIsJoinTripOpen(true)}
               onAcceptInvite={acceptInvite}
             />
           )}
@@ -330,7 +413,8 @@ function TripSplitWorkspace({
               acceptingTripId={acceptingTripId}
               onRetry={() => void retryAll()}
               onNavigate={setCurrentPage}
-              onOpenCreateTrip={() => setIsCreateTripOpen(true)}
+              onOpenCreateTrip={() => handleOpenCreateTrip()}
+              onOpenEditTrip={handleOpenEditTrip}
               onInviteMember={inviteMember}
               onAcceptInvite={acceptInvite}
               onChangeMemberRole={changeMemberRole}
@@ -353,7 +437,7 @@ function TripSplitWorkspace({
               acceptingTripId={acceptingTripId}
               onRetryTrip={() => void retryAll()}
               onRetryRoute={() => void refreshRoute()}
-              onOpenCreateTrip={() => setIsCreateTripOpen(true)}
+              onOpenCreateTrip={() => handleOpenCreateTrip()}
               onNavigate={setCurrentPage}
               onAcceptInvite={acceptInvite}
               onAddStop={addStop}
@@ -382,7 +466,7 @@ function TripSplitWorkspace({
               onRetryTrip={() => void retryAll()}
               onRetryRoute={() => void refreshRoute()}
               onRetryExpenses={() => void refreshExpenses()}
-              onOpenCreateTrip={() => setIsCreateTripOpen(true)}
+              onOpenCreateTrip={() => handleOpenCreateTrip()}
               onNavigate={setCurrentPage}
               onAcceptInvite={acceptInvite}
               onCreateExpense={handleCreateExpense}
@@ -397,7 +481,7 @@ function TripSplitWorkspace({
               isLoading={isTripsLoading}
               error={tripsError}
               onRetry={() => void retryAll()}
-              onOpenCreateTrip={() => setIsCreateTripOpen(true)}
+              onOpenCreateTrip={() => handleOpenCreateTrip()}
               onNavigate={setCurrentPage}
             />
           )}
@@ -408,18 +492,29 @@ function TripSplitWorkspace({
               isLoading={isTripsLoading}
               error={tripsError}
               onRetry={() => void retryAll()}
-              onOpenCreateTrip={() => setIsCreateTripOpen(true)}
+              onOpenCreateTrip={() => handleOpenCreateTrip()}
               onNavigate={setCurrentPage}
             />
           )}
+
+          {currentPage === 'settings' && <AppearanceSettingsView />}
         </main>
       </div>
 
       {/* Interactive Modals */}
       <CreateTripModal
         isOpen={isCreateTripOpen}
-        onClose={() => setIsCreateTripOpen(false)}
+        onClose={handleCloseCreateOrEditTrip}
+        editingTrip={editingTrip}
+        initialPreset={createTripPreset}
         onCreateTrip={handleCreateTrip}
+        onUpdateTrip={handleUpdateTrip}
+      />
+
+      <JoinTripModal
+        isOpen={isJoinTripOpen}
+        onClose={() => setIsJoinTripOpen(false)}
+        onJoinedTrip={handleJoinedViaModal}
       />
 
       <EditProfileModal
@@ -436,8 +531,51 @@ function TripSplitWorkspace({
 
 export default function App() {
   const { user, session, isLoading, signOut } = useAuth();
+  const { bindUserId } = useTheme();
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
+  const [activeJoinCode, setActiveJoinCode] = useState<string | null>(() => {
+    if (typeof window === 'undefined') {
+      return null;
+    }
+    return extractJoinCodeFromLocation(window.location.pathname, window.location.search);
+  });
+  const [authRequestForJoin, setAuthRequestForJoin] = useState<{
+    mode: 'signin' | 'signup';
+    preview: TripInvitePreview | null;
+  } | null>(null);
+  const [requestedTripId, setRequestedTripId] = useState<string | null>(null);
+
+  useEffect(() => {
+    bindUserId(user?.id ?? null);
+  }, [user?.id, bindUserId]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const code = extractJoinCodeFromLocation(
+        window.location.pathname,
+        window.location.search,
+      );
+      setActiveJoinCode(code);
+      if (!code) {
+        setAuthRequestForJoin(null);
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  useEffect(() => {
+    if (user && session) {
+      setAuthRequestForJoin(null);
+      if (!activeJoinCode) {
+        const storedJoinCode = readPendingJoinCode();
+        if (storedJoinCode) {
+          setActiveJoinCode(storedJoinCode);
+        }
+      }
+    }
+  }, [user, session, activeJoinCode]);
 
   const handleSignOut = async () => {
     setIsSigningOut(true);
@@ -446,31 +584,88 @@ export default function App() {
       const result = await signOut();
       if (result.error) {
         setSignOutError(result.error);
+      } else {
+        clearPendingJoinCode();
+        setAuthRequestForJoin(null);
+        setRequestedTripId(null);
       }
     } finally {
       setIsSigningOut(false);
     }
   };
 
+  const handleDismissJoinRoute = useCallback(() => {
+    clearPendingJoinCode();
+    setActiveJoinCode(null);
+    setAuthRequestForJoin(null);
+    if (typeof window !== 'undefined') {
+      const urlCode = extractJoinCodeFromLocation(
+        window.location.pathname,
+        window.location.search,
+      );
+      if (urlCode || window.location.pathname.startsWith('/join/')) {
+        window.history.replaceState({}, document.title, '/');
+      }
+    }
+  }, []);
+
+  const handleJoinedViaInvite = useCallback(async (tripId: string) => {
+    clearPendingJoinCode();
+    setActiveJoinCode(null);
+    setAuthRequestForJoin(null);
+    setRequestedTripId(tripId);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState({}, document.title, '/');
+    }
+  }, []);
+
+  const handleConsumeRequestedTrip = useCallback(() => {
+    setRequestedTripId(null);
+  }, []);
+
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-[#F0F7FF] text-[#0B1238] flex items-center justify-center p-6 antialiased font-sans">
-        <div className="bg-white rounded-3xl border border-[#D4E7FA] shadow-[0_8px_30px_-6px_rgba(11,18,56,0.1)] p-8 max-w-sm w-full text-center space-y-4">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#0B1238] to-[#142057] text-white flex items-center justify-center mx-auto shadow-md shadow-[#0B1238]/15">
-            <Plane className="w-6 h-6 text-[#F28C28] -rotate-45" />
+      <div className="min-h-screen bg-canvas text-ink flex items-center justify-center p-6 antialiased font-sans">
+        <div className="bg-surface rounded-2xl border border-border-main shadow-[var(--shadow-elevated)] p-8 max-w-sm w-full text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-brand text-brand-fg flex items-center justify-center mx-auto shadow-md">
+            <Plane className="w-6 h-6 text-accent-fg -rotate-45" />
           </div>
           <div>
-            <h1 className="text-xl font-extrabold tracking-tight text-[#0B1238]">
-              Trip<span className="text-[#F28C28]">Split</span>
+            <h1 className="font-display text-2xl font-normal tracking-tight text-ink">
+              Trip<span className="text-accent">Split</span>
             </h1>
-            <p className="text-xs text-[#64748B] mt-1">Restoring your session...</p>
+            <p className="text-xs text-ink-muted mt-1">Restoring your session...</p>
           </div>
-          <div className="flex items-center justify-center gap-2 text-xs font-semibold text-[#0284C7]">
-            <Loader2 className="w-4 h-4 animate-spin text-[#F28C28]" />
+          <div className="flex items-center justify-center gap-2 text-xs font-semibold text-brand">
+            <Loader2 className="w-4 h-4 animate-spin text-accent" />
             <span>Checking authentication</span>
           </div>
         </div>
       </div>
+    );
+  }
+
+  if (activeJoinCode && (!session || !user) && authRequestForJoin) {
+    return (
+      <AuthView
+        initialMode={authRequestForJoin.mode}
+        pendingJoinCode={activeJoinCode}
+        pendingJoinPreview={authRequestForJoin.preview}
+        onCancelPendingJoin={() => setAuthRequestForJoin(null)}
+      />
+    );
+  }
+
+  if (activeJoinCode) {
+    return (
+      <JoinTripView
+        inviteCode={activeJoinCode}
+        isAuthenticated={Boolean(session && user)}
+        userEmail={user?.email ?? undefined}
+        onRequestAuth={(mode, preview) => setAuthRequestForJoin({ mode, preview })}
+        onJoinedTrip={handleJoinedViaInvite}
+        onDismissJoinRoute={handleDismissJoinRoute}
+      />
     );
   }
 
@@ -486,6 +681,8 @@ export default function App() {
       isSigningOut={isSigningOut}
       signOutError={signOutError}
       onDismissSignOutError={() => setSignOutError(null)}
+      requestedTripId={requestedTripId}
+      onConsumeRequestedTrip={handleConsumeRequestedTrip}
     />
   );
 }

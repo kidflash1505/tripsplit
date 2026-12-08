@@ -738,9 +738,9 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
         {liveConflictNotice && (
           <div
             role="alert"
-            className="p-3.5 bg-[#FFF4E8] border border-[#F28C28]/45 rounded-xl flex items-start gap-2.5 text-xs text-[#92400E] font-medium"
+            className="p-3.5 bg-warning-bg border border-warning-border rounded-xl flex items-start gap-2.5 text-xs text-warning font-medium"
           >
-            <AlertCircle className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" />
+            <AlertCircle className="w-4 h-4 text-warning shrink-0 mt-0.5" />
             <span>{liveConflictNotice}</span>
           </div>
         )}
@@ -748,9 +748,9 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
         {isEditBlocked && editRestriction.reason && (
           <div
             role="alert"
-            className="p-3.5 bg-[#FFF1F2] border border-[#FECDD3] rounded-xl flex items-start gap-2.5 text-xs text-[#BE123C] font-medium"
+            className="p-3.5 bg-negative-bg border border-negative-border rounded-xl flex items-start gap-2.5 text-xs text-negative font-medium"
           >
-            <AlertCircle className="w-4 h-4 text-[#E11D48] shrink-0 mt-0.5" />
+            <AlertCircle className="w-4 h-4 text-negative shrink-0 mt-0.5" />
             <span>{editRestriction.reason}</span>
           </div>
         )}
@@ -758,9 +758,9 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
         {error && (
           <div
             role="alert"
-            className="p-3.5 bg-[#FFF1F2] border border-[#FECDD3] rounded-xl flex items-start gap-2.5 text-xs text-[#BE123C] font-medium"
+            className="p-3.5 bg-negative-bg border border-negative-border rounded-xl flex items-start gap-2.5 text-xs text-negative font-medium"
           >
-            <AlertCircle className="w-4 h-4 text-[#E11D48] shrink-0 mt-0.5" />
+            <AlertCircle className="w-4 h-4 text-negative shrink-0 mt-0.5" />
             <span>{error}</span>
           </div>
         )}
@@ -837,9 +837,9 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
         />
 
         {eligibilitySummary.requiresStopMembers.length > 0 && (
-          <div className="p-3.5 rounded-2xl bg-[#FFF4E8] border border-[#F28C28]/40 space-y-1.5 text-xs text-[#92400E]">
-            <div className="flex items-start gap-2 font-bold text-[#B45309]">
-              <Info className="w-4 h-4 text-[#F28C28] shrink-0 mt-0.5" />
+          <div className="p-3.5 rounded-2xl bg-warning-bg border border-warning-border space-y-1.5 text-xs text-warning">
+            <div className="flex items-start gap-2 font-bold text-warning">
+              <Info className="w-4 h-4 text-accent shrink-0 mt-0.5" />
               <span>Stop Selection Required for Boundary Travelers</span>
             </div>
             <p className="leading-relaxed">
@@ -854,26 +854,26 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
         )}
 
         {attendanceNotice && (
-          <div className="p-3 rounded-xl bg-[#F0F7FF] border border-[#D4E7FA] flex items-start gap-2 text-xs text-[#334155]">
-            <Info className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" />
+          <div className="p-3 rounded-xl bg-subtle border border-border-main flex items-start gap-2 text-xs text-ink-secondary">
+            <Info className="w-4 h-4 text-brand shrink-0 mt-0.5" />
             <span>{attendanceNotice}</span>
           </div>
         )}
 
         {/* Split Type Segmented Toggle */}
         <div>
-          <label className="block text-[11px] font-bold text-[#0B1238] uppercase tracking-wider mb-1.5">
+          <label className="block text-[11px] font-bold text-ink uppercase tracking-wider mb-1.5">
             Split Method
           </label>
-          <div className="grid grid-cols-2 gap-2 p-1 bg-[#F0F7FF] border border-[#D4E7FA] rounded-xl">
+          <div className="grid grid-cols-2 gap-2 p-1 bg-subtle border border-border-main rounded-xl">
             <button
               type="button"
               disabled={isFormLocked}
               onClick={() => handleSplitTypeChange('equal')}
               className={`py-2 px-3 rounded-lg text-xs font-semibold transition-all ${
                 splitType === 'equal'
-                  ? 'bg-[#0B1238] text-white shadow-xs'
-                  : 'text-[#334155] hover:text-[#0B1238] hover:bg-white/70'
+                  ? 'bg-brand text-brand-fg shadow-xs'
+                  : 'text-ink-secondary hover:text-ink hover:bg-surface/70'
               }`}
             >
               Equal Split
@@ -884,8 +884,8 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
               onClick={() => handleSplitTypeChange('exact')}
               className={`py-2 px-3 rounded-lg text-xs font-semibold transition-all ${
                 splitType === 'exact'
-                  ? 'bg-[#0B1238] text-white shadow-xs'
-                  : 'text-[#334155] hover:text-[#0B1238] hover:bg-white/70'
+                  ? 'bg-brand text-brand-fg shadow-xs'
+                  : 'text-ink-secondary hover:text-ink hover:bg-surface/70'
               }`}
             >
               Exact / Custom Amounts
@@ -894,11 +894,11 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
         </div>
 
         {/* Participant Allocation Section */}
-        <div className="rounded-2xl bg-[#F6FAFF] border border-[#D4E7FA] p-4 space-y-3">
+        <div className="rounded-2xl bg-subtle/65 border border-border-main p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <Users className="w-4 h-4 text-[#0284C7]" />
-              <span className="text-xs font-extrabold text-[#0B1238]">
+              <Users className="w-4 h-4 text-brand" />
+              <span className="text-xs font-extrabold text-ink">
                 Participants ({selectedParticipantIds.length} selected ·{' '}
                 {eligibilitySummary.eligibleMembers.length} eligible)
               </span>
@@ -927,7 +927,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                   type="button"
                   disabled={isFormLocked}
                   onClick={handleSelectAllEligible}
-                  className="text-xs font-semibold text-[#0284C7] hover:text-[#F28C28] disabled:opacity-50"
+                  className="text-xs font-semibold text-brand hover:text-accent disabled:opacity-50"
                 >
                   Select All Eligible
                 </button>
@@ -936,8 +936,8 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
           </div>
 
           {affectedParticipants.length > 0 && (
-            <div className="p-3 rounded-xl bg-[#FFF4E8] border border-[#F28C28]/40 space-y-2">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-[#92400E]">
+            <div className="p-3 rounded-xl bg-warning-bg border border-warning-border space-y-2">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-warning">
                 Affected / Historical Participants (Shares Preserved)
               </p>
               <div className="space-y-2">
@@ -950,7 +950,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                   return (
                     <div
                       key={item.memberId}
-                      className="rounded-xl bg-white border border-[#F28C28]/35 p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      className="rounded-xl bg-surface border border-warning-border p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                     >
                       <div className="min-w-0 space-y-1">
                         <div className="flex items-center gap-2 flex-wrap">
@@ -959,7 +959,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                             avatarUrl={item.member?.avatarUrl}
                             size="xs"
                           />
-                          <span className="text-xs font-bold text-[#0B1238]">
+                          <span className="text-xs font-bold text-ink">
                             {item.member
                               ? item.member.userId === currentUserId
                                 ? `${item.member.displayName} (You)`
@@ -970,12 +970,12 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                             {item.badgeLabel}
                           </Badge>
                           {displayShareMinor !== null && (
-                            <span className="font-mono text-xs font-bold text-[#0284C7] tabular-nums">
+                            <span className="font-mono text-xs font-bold text-brand tabular-nums">
                               Previous share: {formatMinorUnits(displayShareMinor, trip.currency)}
                             </span>
                           )}
                         </div>
-                        <p className="text-[11px] text-[#78350F]">{item.reason}</p>
+                        <p className="text-[11px] text-ink-secondary">{item.reason}</p>
                       </div>
 
                       {item.removable && (
@@ -996,7 +996,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
           )}
 
           {eligibilitySummary.eligibleMembers.length === 0 ? (
-            <div className="p-3 rounded-xl bg-white border border-dashed border-[#C4DDF7] text-xs text-[#64748B]">
+            <div className="p-3 rounded-xl bg-surface border border-dashed border-border-strong text-xs text-ink-muted">
               No trip members are currently eligible for this date/stop combination. Adjust the
               expense date or select an itinerary stop above.
             </div>
@@ -1012,8 +1012,8 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                     key={member.id}
                     className={`rounded-xl border p-2.5 sm:p-3 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
                       isChecked
-                        ? 'bg-white border-[#9CC8F5] shadow-2xs'
-                        : 'bg-[#F0F7FF]/60 border-[#D4E7FA]'
+                        ? 'bg-surface border-border-strong shadow-2xs'
+                        : 'bg-subtle/60 border-border-main'
                     }`}
                   >
                     <label className="flex items-center gap-2.5 cursor-pointer min-w-0 flex-1">
@@ -1022,12 +1022,12 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                         checked={isChecked}
                         disabled={isFormLocked}
                         onChange={() => handleToggleParticipant(member.id)}
-                        className="w-4 h-4 rounded border-[#D4E7FA] accent-[#0B1238] shrink-0"
+                        className="w-4 h-4 rounded border-border-main accent-[var(--brand-primary)] shrink-0"
                       />
                       <Avatar name={member.displayName} avatarUrl={member.avatarUrl} size="xs" />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-xs font-bold text-[#0B1238] truncate">
+                          <span className="text-xs font-bold text-ink truncate">
                             {member.displayName}
                             {member.userId === currentUserId ? ' (You)' : ''}
                           </span>
@@ -1049,7 +1049,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                       {splitType === 'equal' ? (
                         <span
                           className={`font-mono text-xs font-bold tabular-nums ${
-                            isChecked ? 'text-[#0B1238]' : 'text-[#94A3B8]'
+                            isChecked ? 'text-ink' : 'text-ink-muted'
                           }`}
                         >
                           {isChecked
@@ -1073,18 +1073,18 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
                               }))
                             }
                             disabled={isFormLocked}
-                            className={`w-full rounded-lg bg-white border px-2.5 py-1.5 text-right font-mono text-xs font-semibold text-[#0B1238] tabular-nums focus:outline-none focus:ring-2 ${
+                            className={`w-full rounded-lg bg-surface border px-2.5 py-1.5 text-right font-mono text-xs font-semibold text-ink tabular-nums focus:outline-none focus:ring-2 ${
                               shareError
-                                ? 'border-[#E11D48] focus:ring-[#E11D48]/25'
-                                : 'border-[#D4E7FA] focus:border-[#0284C7] focus:ring-[#0284C7]/25'
+                                ? 'border-negative focus:ring-negative/25'
+                                : 'border-border-main focus:border-brand focus:ring-brand/25'
                             }`}
                           />
                           {shareError && (
-                            <p className="text-[11px] text-[#BE123C] mt-1 text-right">{shareError}</p>
+                            <p className="text-[11px] text-negative mt-1 text-right">{shareError}</p>
                           )}
                         </div>
                       ) : (
-                        <span className="font-mono text-xs text-[#94A3B8]">Excluded</span>
+                        <span className="font-mono text-xs text-ink-muted">Excluded</span>
                       )}
                     </div>
                   </div>
@@ -1098,17 +1098,17 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
             <div
               className={`rounded-xl border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${
                 exactEval.remainingMinor === 0 && !exactEval.error
-                  ? 'bg-[#F0FDFA] border-[#99F6E4] text-[#0F766E]'
+                  ? 'bg-positive-bg border-positive-border text-positive'
                   : hasExactInputSyntaxError ||
                     (exactEval.remainingMinor !== null && exactEval.remainingMinor < 0)
-                  ? 'bg-[#FFF1F2] border-[#FECDD3] text-[#BE123C]'
-                  : 'bg-[#FFF4E8] border-[#F28C28]/40 text-[#92400E]'
+                  ? 'bg-negative-bg border-negative-border text-negative'
+                  : 'bg-warning-bg border-warning-border text-warning'
               }`}
             >
               <div className="flex items-center gap-2 font-semibold">
                 {exactEval.remainingMinor === 0 && !exactEval.error ? (
                   <>
-                    <CheckCircle2 className="w-4 h-4 text-[#0D9488] shrink-0" />
+                    <CheckCircle2 className="w-4 h-4 text-positive shrink-0" />
                     <span>Exact allocation matches total expense.</span>
                   </>
                 ) : (
@@ -1145,26 +1145,26 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
           {/* Unselected Boundary & Ineligible Members Explanation */}
           {(eligibilitySummary.ineligibleMembers.length > 0 ||
             eligibilitySummary.requiresStopMembers.length > 0) && (
-            <div className="pt-2 border-t border-[#D4E7FA] space-y-1.5">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+            <div className="pt-2 border-t border-border-main space-y-1.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
                 Unavailable for This Date / Stop
               </p>
               <div className="space-y-1">
                 {eligibilitySummary.requiresStopMembers.map((item) => (
                   <div
                     key={item.member.id}
-                    className="text-[11px] text-[#92400E] bg-[#FFF4E8] border border-[#F28C28]/35 rounded-lg px-2.5 py-1.5"
+                    className="text-[11px] text-warning bg-warning-bg border border-warning-border rounded-lg px-2.5 py-1.5"
                   >
-                    <strong className="text-[#B45309]">{item.member.displayName}:</strong>{' '}
+                    <strong className="text-warning">{item.member.displayName}:</strong>{' '}
                     {item.reason}
                   </div>
                 ))}
                 {eligibilitySummary.ineligibleMembers.map((item) => (
                   <div
                     key={item.member.id}
-                    className="text-[11px] text-[#64748B] bg-white/80 border border-[#E8F2FC] rounded-lg px-2.5 py-1.5"
+                    className="text-[11px] text-ink-muted bg-surface/80 border border-border-soft rounded-lg px-2.5 py-1.5"
                   >
-                    <strong className="text-[#334155]">{item.member.displayName}:</strong>{' '}
+                    <strong className="text-ink-secondary">{item.member.displayName}:</strong>{' '}
                     {item.reason}
                   </div>
                 ))}
@@ -1176,7 +1176,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
         <div>
           <label
             htmlFor="expense-notes-input"
-            className="block text-[11px] font-bold text-[#0B1238] uppercase tracking-wider mb-1.5"
+            className="block text-[11px] font-bold text-ink uppercase tracking-wider mb-1.5"
           >
             Notes (Optional)
           </label>
@@ -1187,7 +1187,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             disabled={isFormLocked}
-            className="w-full rounded-xl bg-white border border-[#D4E7FA] hover:border-[#9CC8F5] text-sm text-[#0B1238] placeholder-[#64748B]/70 py-2.5 px-3.5 transition-colors focus:outline-none focus:ring-2 focus:ring-[#0284C7]/25 focus:border-[#0284C7] disabled:bg-[#F0F7FF] disabled:cursor-not-allowed"
+            className="w-full rounded-xl bg-surface border border-border-main hover:border-border-strong text-sm text-ink placeholder:text-ink-muted/70 py-2.5 px-3.5 transition-colors focus:outline-none focus:ring-2 focus:ring-brand/25 focus:border-brand disabled:bg-subtle disabled:cursor-not-allowed"
           />
         </div>
       </form>

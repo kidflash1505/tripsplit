@@ -198,34 +198,34 @@ export const RouteLegModal: React.FC<RouteLegModalProps> = ({
         {error && (
           <div
             role="alert"
-            className="p-3 bg-[#FFF1F2] border border-[#FECDD3] rounded-xl text-xs text-[#BE123C] font-medium"
+            className="p-3 bg-negative-bg border border-negative-border rounded-xl text-xs text-negative font-medium"
           >
             {error}
           </div>
         )}
 
         {/* From -> To Visual Segment Header */}
-        <div className="p-3.5 rounded-2xl bg-[#F6FAFF] border border-[#D4E7FA] flex items-center justify-between gap-2 text-xs">
+        <div className="p-3.5 rounded-2xl bg-subtle/65 border border-border-main flex items-center justify-between gap-2 text-xs">
           <div className="min-w-0">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] block">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted block">
               From Stop {fromStopNumber ?? fromStop.stopOrder}
             </span>
-            <p className="font-bold text-[#0B1238] truncate">{fromStop.name}</p>
-            <p className="text-[11px] font-mono text-[#64748B]">{fromStop.departureDate}</p>
+            <p className="font-bold text-ink truncate">{fromStop.name}</p>
+            <p className="text-[11px] font-mono text-ink-muted">{fromStop.departureDate}</p>
           </div>
-          <ArrowRight className="w-4 h-4 text-[#F28C28] shrink-0" />
+          <ArrowRight className="w-4 h-4 text-accent shrink-0" />
           <div className="min-w-0 text-right">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] block">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted block">
               To Stop {toStopNumber ?? toStop.stopOrder}
             </span>
-            <p className="font-bold text-[#0B1238] truncate">{toStop.name}</p>
-            <p className="text-[11px] font-mono text-[#64748B]">{toStop.arrivalDate}</p>
+            <p className="font-bold text-ink truncate">{toStop.name}</p>
+            <p className="text-[11px] font-mono text-ink-muted">{toStop.arrivalDate}</p>
           </div>
         </div>
 
         {/* Transport Mode Selector */}
         <div>
-          <label className="block text-xs font-semibold text-[#0B1238] uppercase tracking-wider mb-1.5">
+          <label className="block text-xs font-semibold text-ink uppercase tracking-wider mb-1.5">
             Transport Mode
           </label>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -239,11 +239,11 @@ export const RouteLegModal: React.FC<RouteLegModalProps> = ({
                   onClick={() => setTransportMode(mode)}
                   className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-semibold transition-all ${
                     selected
-                      ? 'bg-[#0B1238] text-white border-[#0B1238] shadow-xs'
-                      : 'bg-white text-[#334155] border-[#D4E7FA] hover:border-[#9CC8F5] hover:bg-[#F6FAFF]'
+                      ? 'bg-brand text-brand-fg border-brand shadow-xs'
+                      : 'bg-surface text-ink-secondary border-border-main hover:border-border-strong hover:bg-subtle/65'
                   }`}
                 >
-                  <span className={selected ? 'text-[#F28C28]' : 'text-[#0284C7]'}>
+                  <span className={selected ? 'text-accent' : 'text-brand'}>
                     {MODE_ICONS[mode]}
                   </span>
                   <span className="truncate">{TRANSPORT_MODE_LABELS[mode]}</span>
@@ -315,7 +315,7 @@ export const RouteLegModal: React.FC<RouteLegModalProps> = ({
         <div>
           <label
             htmlFor="leg-notes-input"
-            className="block text-xs font-semibold text-[#0B1238] uppercase tracking-wider mb-1.5"
+            className="block text-xs font-semibold text-ink uppercase tracking-wider mb-1.5"
           >
             Leg Notes (Optional)
           </label>
@@ -326,7 +326,7 @@ export const RouteLegModal: React.FC<RouteLegModalProps> = ({
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             disabled={isSubmitting}
-            className="w-full rounded-xl bg-white border border-[#D4E7FA] hover:border-[#9CC8F5] text-sm text-[#0B1238] placeholder-[#64748B]/70 py-2.5 px-3.5 transition-colors focus:outline-none focus:ring-2 focus:ring-[#0284C7] focus:border-[#0284C7] disabled:bg-[#F0F7FF] disabled:cursor-not-allowed"
+            className="w-full rounded-xl bg-surface border border-border-main hover:border-border-strong text-sm text-ink placeholder:text-ink-muted/70 py-2.5 px-3.5 transition-colors focus:outline-none focus:ring-2 focus:ring-brand/30 focus:border-brand disabled:bg-subtle disabled:cursor-not-allowed"
           />
         </div>
       </form>

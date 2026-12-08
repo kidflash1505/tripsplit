@@ -201,14 +201,14 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
         {error && (
           <div
             role="alert"
-            className="p-3 bg-[#FFF1F2] border border-[#FECDD3] rounded-xl text-xs text-[#BE123C] font-medium"
+            className="p-3 bg-negative-bg border border-negative-border rounded-xl text-xs text-negative font-medium"
           >
             {error}
           </div>
         )}
 
-        <div className="p-3 rounded-xl bg-[#F0F7FF] border border-[#D4E7FA] flex items-start gap-2.5 text-xs text-[#334155]">
-          <Info className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" />
+        <div className="p-3 rounded-xl bg-subtle border border-border-main flex items-start gap-2.5 text-xs text-ink-secondary">
+          <Info className="w-4 h-4 text-brand shrink-0 mt-0.5" />
           <span>
             No automated email will be sent. Saving creates a pending invitation in TripSplit—ask
             the invitee to sign in with their verified email address to accept it.
@@ -248,18 +248,18 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
         />
 
         <div>
-          <label className="block text-xs font-semibold text-[#0B1238] uppercase tracking-wider mb-1.5">
+          <label className="block text-xs font-semibold text-ink uppercase tracking-wider mb-1.5">
             Participation Schedule
           </label>
-          <div className="grid grid-cols-2 gap-2 p-1 bg-[#F0F7FF] border border-[#D4E7FA] rounded-xl">
+          <div className="grid grid-cols-2 gap-2 p-1 bg-subtle border border-border-main rounded-xl">
             <button
               type="button"
               disabled={isSubmitting}
               onClick={() => setScheduleMode('full')}
               className={`py-1.5 px-2 rounded-lg text-xs font-semibold transition-all ${
                 scheduleMode === 'full'
-                  ? 'bg-[#0B1238] text-white shadow-xs'
-                  : 'text-[#334155] hover:text-[#0B1238] hover:bg-white/70'
+                  ? 'bg-brand text-brand-fg shadow-xs'
+                  : 'text-ink-secondary hover:text-ink hover:bg-surface/70'
               }`}
             >
               Full Trip ({trip.startDate} → {trip.endDate})
@@ -270,8 +270,8 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
               onClick={() => setScheduleMode('custom')}
               className={`py-1.5 px-2 rounded-lg text-xs font-semibold transition-all ${
                 scheduleMode === 'custom'
-                  ? 'bg-[#0B1238] text-white shadow-xs'
-                  : 'text-[#334155] hover:text-[#0B1238] hover:bg-white/70'
+                  ? 'bg-brand text-brand-fg shadow-xs'
+                  : 'text-ink-secondary hover:text-ink hover:bg-surface/70'
               }`}
             >
               Mid-Trip Join / Early Leave
@@ -280,8 +280,8 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({
         </div>
 
         {scheduleMode === 'custom' && (
-          <div className="p-3.5 bg-[#F6FAFF] rounded-2xl border border-[#D4E7FA] space-y-3">
-            <p className="text-xs text-[#475569]">
+          <div className="p-3.5 bg-subtle/65 rounded-2xl border border-border-main space-y-3">
+            <p className="text-xs text-ink-secondary">
               Set the dates or route stops this traveler will attend. Future expense splits will
               respect this attendance window.
             </p>

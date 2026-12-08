@@ -18,13 +18,13 @@ export const ErrorState: React.FC<ErrorStateProps> = ({
   return (
     <div
       role="alert"
-      className={`p-6 sm:p-8 bg-white rounded-3xl border border-[#FECDD3] shadow-[0_8px_24px_-8px_rgba(225,29,72,0.12)] text-center max-w-lg mx-auto ${className}`}
+      className={`p-6 sm:p-8 bg-surface rounded-2xl border border-negative-border shadow-[var(--shadow-card)] text-center max-w-lg mx-auto ${className}`}
     >
-      <div className="w-12 h-12 rounded-2xl bg-[#FFF1F2] border border-[#FECDD3] text-[#E11D48] flex items-center justify-center mx-auto mb-3">
+      <div className="w-12 h-12 rounded-2xl bg-negative-bg border border-negative-border text-negative flex items-center justify-center mx-auto mb-3">
         <AlertCircle className="w-6 h-6 stroke-[2]" />
       </div>
-      <h3 className="text-base font-extrabold text-[#0B1238] mb-1">{title}</h3>
-      <p className="text-sm text-[#475569] mb-5 leading-relaxed">{message}</p>
+      <h3 className="font-display text-lg text-ink mb-1">{title}</h3>
+      <p className="text-sm text-ink-secondary mb-5 leading-relaxed">{message}</p>
       {onRetry && (
         <Button
           variant="outline"

@@ -23,36 +23,39 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(({
   return (
     <div className="w-full">
       {label && (
-        <label htmlFor={inputId} className="block text-[11px] font-bold text-[#0B1238] uppercase tracking-wider mb-1.5">
+        <label
+          htmlFor={inputId}
+          className="block text-[11px] font-bold text-ink uppercase tracking-wider mb-1.5"
+        >
           {label}
         </label>
       )}
       <div className="relative flex items-center">
         {leftIcon && (
-          <span className="absolute left-3.5 text-[#64748B] pointer-events-none flex items-center">
+          <span className="absolute left-3.5 text-ink-muted pointer-events-none flex items-center">
             {leftIcon}
           </span>
         )}
         <input
           id={inputId}
           ref={ref}
-          className={`w-full rounded-xl bg-white border text-sm text-[#0B1238] placeholder-[#64748B]/75 transition-colors focus:outline-none focus:ring-2 disabled:bg-[#F0F7FF] disabled:text-[#64748B] disabled:cursor-not-allowed ${
+          className={`w-full rounded-xl bg-surface border text-sm text-ink placeholder:text-ink-muted/75 transition-colors focus:outline-none focus:ring-2 disabled:bg-subtle disabled:text-ink-muted disabled:cursor-not-allowed ${
             leftIcon ? 'pl-10' : 'pl-3.5'
           } ${rightIcon ? 'pr-10' : 'pr-3.5'} py-2.5 ${
             error
-              ? 'border-[#E11D48] focus:ring-[#E11D48]/25 focus:border-[#E11D48]'
-              : 'border-[#D4E7FA] hover:border-[#9CC8F5] focus:ring-[#0284C7]/25 focus:border-[#0284C7]'
+              ? 'border-negative focus:ring-negative/25 focus:border-negative'
+              : 'border-border-main hover:border-border-strong focus:ring-brand/25 focus:border-brand'
           } ${className}`}
           {...props}
         />
         {rightIcon && (
-          <span className="absolute right-3.5 text-[#64748B] pointer-events-none flex items-center">
+          <span className="absolute right-3.5 text-ink-muted pointer-events-none flex items-center">
             {rightIcon}
           </span>
         )}
       </div>
-      {error && <p className="text-xs text-[#BE123C] mt-1.5 font-medium">{error}</p>}
-      {!error && helperText && <p className="text-xs text-[#64748B] mt-1.5">{helperText}</p>}
+      {error && <p className="text-xs text-negative mt-1.5 font-medium">{error}</p>}
+      {!error && helperText && <p className="text-xs text-ink-muted mt-1.5">{helperText}</p>}
     </div>
   );
 });
@@ -81,17 +84,20 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(({
   return (
     <div className="w-full">
       {label && (
-        <label htmlFor={selectId} className="block text-[11px] font-bold text-[#0B1238] uppercase tracking-wider mb-1.5">
+        <label
+          htmlFor={selectId}
+          className="block text-[11px] font-bold text-ink uppercase tracking-wider mb-1.5"
+        >
           {label}
         </label>
       )}
       <select
         id={selectId}
         ref={ref}
-        className={`w-full rounded-xl bg-white border text-sm text-[#0B1238] py-2.5 px-3.5 transition-colors focus:outline-none focus:ring-2 disabled:bg-[#F0F7FF] disabled:text-[#64748B] disabled:cursor-not-allowed ${
+        className={`w-full rounded-xl bg-surface border text-sm text-ink py-2.5 px-3.5 transition-colors focus:outline-none focus:ring-2 disabled:bg-subtle disabled:text-ink-muted disabled:cursor-not-allowed ${
           error
-            ? 'border-[#E11D48] focus:ring-[#E11D48]/25 focus:border-[#E11D48]'
-            : 'border-[#D4E7FA] hover:border-[#9CC8F5] focus:ring-[#0284C7]/25 focus:border-[#0284C7]'
+            ? 'border-negative focus:ring-negative/25 focus:border-negative'
+            : 'border-border-main hover:border-border-strong focus:ring-brand/25 focus:border-brand'
         } ${className}`}
         {...props}
       >
@@ -103,8 +109,8 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(({
             ))
           : children}
       </select>
-      {error && <p className="text-xs text-[#BE123C] mt-1.5 font-medium">{error}</p>}
-      {!error && helperText && <p className="text-xs text-[#64748B] mt-1.5">{helperText}</p>}
+      {error && <p className="text-xs text-negative mt-1.5 font-medium">{error}</p>}
+      {!error && helperText && <p className="text-xs text-ink-muted mt-1.5">{helperText}</p>}
     </div>
   );
 });
