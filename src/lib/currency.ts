@@ -37,26 +37,69 @@ export function getCurrencyMinorUnitDigits(currency: string): number {
   }
 }
 
+export function parseStrictMinorUnits(
+  value: number | string | null | undefined,
+  options?: {
+    allowNegative?: boolean;
+    allowZero?: boolean;
+    fieldLabel?: string;
+  },
+): number {
+  const label = options?.fieldLabel ?? 'Minor-unit currency amount';
+  const allowNegative = options?.allowNegative ?? false;
+  const allowZero = options?.allowZero ?? true;
+
+  if (value === null || value === undefined || value === '') {
+    throw new RangeError(`${label} is required.`);
+  }
+
+  let minorBigInt: bigint;
+
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!/^-?\d+$/.test(trimmed)) {
+      throw new RangeError(`${label} "${value}" is not a valid whole integer.`);
+    }
+    minorBigInt = BigInt(trimmed);
+  } else if (typeof value === 'number') {
+    if (!Number.isFinite(value) || !Number.isInteger(value)) {
+      throw new RangeError(`${label} must be a finite whole integer in minor currency units.`);
+    }
+    if (!Number.isSafeInteger(value)) {
+      throw new RangeError(`${label} exceeds safe JavaScript integer precision.`);
+    }
+    minorBigInt = BigInt(value);
+  } else {
+    throw new RangeError(`${label} has an unsupported type.`);
+  }
+
+  const maxSafeBig = BigInt(Number.MAX_SAFE_INTEGER);
+  if (minorBigInt > maxSafeBig || minorBigInt < -maxSafeBig) {
+    throw new RangeError(`${label} exceeds safe JavaScript integer precision.`);
+  }
+
+  if (!allowNegative && minorBigInt < 0n) {
+    throw new RangeError(`${label} cannot be negative.`);
+  }
+
+  if (!allowZero && minorBigInt === 0n) {
+    throw new RangeError(`${label} must be greater than zero.`);
+  }
+
+  const numeric = Number(minorBigInt);
+  return numeric === 0 ? 0 : numeric;
+}
+
 export function toSafeIntegerMinor(value: number | string | null | undefined): number {
   if (value === null || value === undefined || value === '') {
     return 0;
   }
 
-  if (typeof value === 'string') {
-    const trimmed = value.trim();
-    if (!/^-?\d+$/.test(trimmed)) {
-      return 0;
-    }
-    const parsed = Number(trimmed);
-    return Number.isSafeInteger(parsed) ? parsed : 0;
-  }
-
-  if (!Number.isFinite(value)) {
-    return 0;
-  }
-
-  const truncated = Math.trunc(value);
-  return Number.isSafeInteger(truncated) ? truncated : 0;
+  return parseStrictMinorUnits(value, {
+    allowNegative: true,
+    allowZero: true,
+    fieldLabel: 'Currency minor-unit amount',
+  });
 }
 
 export function parseMajorInputToMinorUnits(
@@ -159,20 +202,19 @@ function getCurrencyAffixes(
   }
 }
 
-export function formatMinorUnits(
-  amountMinor: number,
+export function formatMinorUnitsBigInt(
+  amountMinor: bigint,
   currency: string,
   options?: { showSign?: boolean },
 ): string {
   const code = normalizeCurrencyCode(currency);
   const digits = getCurrencyMinorUnitDigits(code);
-  const safeMinor = toSafeIntegerMinor(amountMinor);
 
-  const isNegative = safeMinor < 0;
-  const isPositive = safeMinor > 0;
+  const isNegative = amountMinor < 0n;
+  const isPositive = amountMinor > 0n;
   const sign = isNegative ? '-' : options?.showSign && isPositive ? '+' : '';
 
-  const absMinor = BigInt(safeMinor < 0 ? -safeMinor : safeMinor);
+  const absMinor = isNegative ? -amountMinor : amountMinor;
   const divisor = 10n ** BigInt(digits);
   const whole = absMinor / divisor;
   const frac = absMinor % divisor;
@@ -183,6 +225,23 @@ export function formatMinorUnits(
 
   const { prefix, suffix } = getCurrencyAffixes(code, digits);
   return `${sign}${prefix}${formattedDigits}${suffix}`;
+}
+
+export function formatMinorUnits(
+  amountMinor: number | bigint,
+  currency: string,
+  options?: { showSign?: boolean },
+): string {
+  if (typeof amountMinor === 'bigint') {
+    return formatMinorUnitsBigInt(amountMinor, currency, options);
+  }
+
+  const normalized = parseStrictMinorUnits(amountMinor, {
+    allowNegative: true,
+    allowZero: true,
+    fieldLabel: 'Currency display amount',
+  });
+  return formatMinorUnitsBigInt(BigInt(normalized), currency, options);
 }
 
 export function getCurrencyStep(currency: string): string {

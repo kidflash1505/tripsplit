@@ -127,14 +127,14 @@ export const CreateTripModal: React.FC<CreateTripModalProps> = ({
         {error && (
           <div
             role="alert"
-            className="p-3 bg-[#DC4C4C]/10 border border-[#DC4C4C]/30 rounded-xl text-xs text-[#DC4C4C] font-medium"
+            className="p-3 bg-[#FFF1F2] border border-[#FECDD3] rounded-xl text-xs text-[#BE123C] font-medium"
           >
             {error}
           </div>
         )}
 
         <div>
-          <label className="block text-xs font-semibold text-[#11145A] uppercase tracking-wider mb-1.5">
+          <label className="block text-xs font-semibold text-[#0B1238] uppercase tracking-wider mb-1.5">
             Trip Icon
           </label>
           <div className="flex items-center gap-2 flex-wrap">
@@ -146,8 +146,8 @@ export const CreateTripModal: React.FC<CreateTripModalProps> = ({
                 onClick={() => setEmoji(em)}
                 className={`w-9 h-9 rounded-xl text-lg flex items-center justify-center transition-all disabled:opacity-50 ${
                   emoji === em
-                    ? 'bg-[#11145A] text-white shadow-sm ring-2 ring-[#11145A] ring-offset-1'
-                    : 'bg-[#D9EEFF]/60 hover:bg-[#D9EEFF]'
+                    ? 'bg-[#0B1238] text-white shadow-sm ring-2 ring-[#0284C7] ring-offset-1'
+                    : 'bg-[#F0F7FF] border border-[#D4E7FA] hover:bg-[#E6F2FF]'
                 }`}
               >
                 {em}

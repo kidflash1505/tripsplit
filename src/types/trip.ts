@@ -18,22 +18,35 @@ export interface UpdateProfileInput {
 
 export type TransportMode = 'flight' | 'train' | 'car' | 'bus' | 'ferry' | 'walking';
 
-export interface RouteStop {
+export interface TripStop {
   id: string;
+  tripId: string;
+  stopOrder: number;
   name: string;
   location: string;
   arrivalDate: string;
   departureDate: string;
-  order: number;
-  notes?: string;
-  transportToNext?: {
-    mode: TransportMode;
-    duration: string;
-    distance: string;
-    estCost: number;
-    bookingRef?: string;
-    carrier?: string;
-  };
+  notes: string;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TripLeg {
+  id: string;
+  tripId: string;
+  fromStopId: string;
+  toStopId: string;
+  transportMode: TransportMode;
+  durationMinutes: number | null;
+  distanceKm: number | null;
+  estimatedCostMinor: number;
+  carrier: string | null;
+  bookingRef: string | null;
+  notes: string;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface TripMember {
@@ -59,24 +72,58 @@ export interface TripMember {
 export type ExpenseCategory = 'lodging' | 'transport' | 'food' | 'activities' | 'shopping' | 'other';
 export type SplitType = 'equal' | 'exact';
 
-export interface ExpenseSplit {
+export interface ExpenseParticipant {
+  id: string;
+  tripId: string;
+  expenseId: string;
   memberId: string;
-  amount: number;
-  settled?: boolean;
+  shareMinor: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ExpenseParticipantInput {
+  memberId: string;
+  shareMinor: number;
 }
 
 export interface Expense {
   id: string;
   tripId: string;
+  stopId: string | null;
   title: string;
-  amount: number;
+  amountMinor: number;
+  currency: string;
   category: ExpenseCategory;
   paidByMemberId: string;
-  date: string;
+  expenseDate: string;
   splitType: SplitType;
-  splits: ExpenseSplit[];
-  notes?: string;
-  receiptUrl?: string;
+  notes: string;
+  receiptUrl: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ExpenseWithParticipants extends Expense {
+  participants: ExpenseParticipant[];
+}
+
+export interface CreateExpenseInput {
+  title: string;
+  amountMinor: number;
+  category: ExpenseCategory;
+  paidByMemberId: string;
+  expenseDate: string;
+  splitType: SplitType;
+  participants: ExpenseParticipantInput[];
+  stopId: string | null;
+  notes: string;
+  receiptUrl?: string | null;
+}
+
+export interface UpdateExpenseInput extends CreateExpenseInput {
+  expectedUpdatedAt?: string | null;
 }
 
 export interface SettlementTransaction {
@@ -117,6 +164,57 @@ export interface CreateTripInput {
   endDate: string;
   currency: string;
   totalBudgetMinor: number;
+}
+
+export interface InviteTripMemberInput {
+  displayName: string;
+  invitedEmail: string;
+  role: 'admin' | 'member';
+  joinDate: string | null;
+  leaveDate: string | null;
+  joinStopId: string | null;
+  leaveStopId: string | null;
+}
+
+export interface UpdateMemberAttendanceInput {
+  joinDate: string | null;
+  leaveDate: string | null;
+  joinStopId: string | null;
+  leaveStopId: string | null;
+}
+
+export interface ReinstateMemberOptions {
+  repairAttendance?: UpdateMemberAttendanceInput;
+}
+
+export interface CreateTripStopInput {
+  name: string;
+  location: string;
+  arrivalDate: string;
+  departureDate: string;
+  notes: string;
+  position?: number;
+}
+
+export interface UpdateTripStopInput {
+  name: string;
+  location: string;
+  arrivalDate: string;
+  departureDate: string;
+  notes: string;
+  targetOrder?: number;
+}
+
+export interface UpsertTripLegInput {
+  fromStopId: string;
+  toStopId: string;
+  transportMode: TransportMode;
+  durationMinutes: number | null;
+  distanceKm: number | null;
+  estimatedCostMinor: number;
+  carrier: string | null;
+  bookingRef: string | null;
+  notes: string;
 }
 
 export type NavigationPage =

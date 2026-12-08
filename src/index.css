@@ -2,33 +2,38 @@
 
 @theme {
   --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --color-navy: #11145A;
-  --color-navy-dark: #0A0D3A;
-  --color-navy-light: #1D237A;
+  --color-navy: #0B1238;
+  --color-navy-dark: #060B24;
+  --color-navy-light: #142057;
+  --color-azure: #0284C7;
+  --color-azure-hover: #0369A1;
   --color-orange: #F28C28;
-  --color-orange-hover: #E07D1B;
-  --color-sky-main: #E8F5FF;
-  --color-sky-sec: #D9EEFF;
-  --color-sky-border: #BCDDFC;
-  --color-text-main: #172B4D;
-  --color-positive: #16A36A;
-  --color-negative: #DC4C4C;
+  --color-orange-hover: #DE7A1A;
+  --color-sky-main: #F0F7FF;
+  --color-sky-sec: #E6F2FF;
+  --color-sky-border: #D4E7FA;
+  --color-text-main: #0B1238;
+  --color-positive: #0D9488;
+  --color-negative: #E11D48;
 }
 
 :root {
-  --main-bg: #E8F5FF;
-  --sec-bg: #D9EEFF;
-  --navy: #11145A;
+  --main-bg: #F0F7FF;
+  --sec-bg: #E6F2FF;
+  --navy: #0B1238;
+  --azure: #0284C7;
   --accent: #F28C28;
-  --primary-text: #172B4D;
+  --primary-text: #0B1238;
+  --positive: #0D9488;
+  --negative: #E11D48;
 }
 
 body {
-  font-family: 'Plus Jakarta Sans', sans-serif;
-  background-color: #E8F5FF;
-  color: #172B4D;
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background-color: #F0F7FF;
+  color: #0B1238;
   margin: 0;
   padding: 0;
   min-height: 100vh;
@@ -40,12 +45,12 @@ body {
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #E8F5FF;
+  background: #F0F7FF;
 }
 ::-webkit-scrollbar-thumb {
-  background: #BCDDFC;
+  background: #C4DDF7;
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #90C6F8;
+  background: #0284C7;
 }

@@ -1,7 +1,8 @@
 import React from 'react';
 import { LogOut, Plus, UserCog } from 'lucide-react';
 import { Button } from '../ui/Button';
-import { NavigationPage, Trip } from '../../types/trip';
+import { Badge } from '../ui/Badge';
+import type { NavigationPage, Trip } from '../../types/trip';
 
 export interface HeaderProps {
   currentPage: NavigationPage;
@@ -31,16 +32,21 @@ export const Header: React.FC<HeaderProps> = ({
   isSigningOut = false,
 }) => {
   return (
-    <header className="hidden md:flex items-center justify-between gap-4 px-6 py-4 bg-white/80 backdrop-blur-md border-b border-[#BCDDFC]/60 sticky top-0 z-20">
+    <header className="hidden lg:flex items-center justify-between gap-4 px-6 py-3.5 bg-white/90 backdrop-blur-md border-b border-[#D4E7FA] sticky top-0 z-20">
       {/* Breadcrumb zone */}
-      <div className="flex items-center gap-2 text-xs text-[#172B4D]/70 min-w-0">
-        <span className="font-semibold text-[#11145A]">TripSplit</span>
-        <span>/</span>
-        <span className="font-semibold text-[#11145A] truncate">
+      <div className="flex items-center gap-2 text-xs text-[#475569] min-w-0">
+        <span className="font-bold text-[#0B1238]">TripSplit</span>
+        <span className="text-[#94A3B8]">/</span>
+        <span className="font-semibold text-[#0B1238] truncate">
           {activeTrip ? activeTrip.title : 'Workspace'}
         </span>
-        <span>/</span>
-        <span className="text-[#172B4D] font-medium truncate">{pageTitles[currentPage]}</span>
+        {activeTrip && (
+          <Badge variant="azure" size="sm">
+            {activeTrip.currency}
+          </Badge>
+        )}
+        <span className="text-[#94A3B8]">/</span>
+        <span className="text-[#0284C7] font-semibold truncate">{pageTitles[currentPage]}</span>
       </div>
 
       {/* Action CTAs */}

@@ -7,6 +7,7 @@ import { Avatar } from '../components/ui/Avatar';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ErrorState } from '../components/ui/ErrorState';
 import { LoadingState } from '../components/ui/LoadingState';
+import { summarizeTripMembers } from '../lib/memberRules';
 import { NavigationPage, Trip } from '../types/trip';
 
 export interface LiveBalancesViewProps {
@@ -55,14 +56,20 @@ export const LiveBalancesView: React.FC<LiveBalancesViewProps> = ({
     );
   }
 
+  const memberSummary = summarizeTripMembers(trip.members);
+  const participantRoster = [...memberSummary.activeMembers, ...memberSummary.invitedMembers];
+
   return (
     <div className="space-y-6 pb-16 lg:pb-8">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-extrabold tracking-tight text-[#11145A]">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#0284C7]">
+            Balance Matrix
+          </span>
+          <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0B1238] mt-0.5">
             Live Balances & Debt Matrix
           </h2>
-          <p className="text-xs sm:text-sm text-[#172B4D]/70 mt-1">
+          <p className="text-xs sm:text-sm text-[#64748B] mt-1">
             Real-time balance tracking for {trip.title} ({trip.currency}).
           </p>
         </div>
@@ -77,44 +84,53 @@ export const LiveBalancesView: React.FC<LiveBalancesViewProps> = ({
         </Button>
       </div>
 
-      <div className="p-5 rounded-2xl bg-[#F7FBFF] border border-dashed border-[#BCDDFC] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[#D9EEFF] text-[#11145A] flex items-center justify-center shrink-0">
+      <div className="p-5 rounded-2xl bg-[#F6FAFF] border border-dashed border-[#C4DDF7] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-start gap-3.5">
+          <div className="w-11 h-11 rounded-2xl bg-[#E0F2FE] border border-[#BAE6FD] text-[#0284C7] flex items-center justify-center shrink-0">
             <Scale className="w-5 h-5" />
           </div>
           <div>
-            <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#B65B0A] bg-[#F28C28]/15 px-2 py-0.5 rounded-full mb-1">
-              <Clock className="w-3 h-3" />
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#B45309] bg-[#FFF4E8] border border-[#F28C28]/35 px-2.5 py-0.5 rounded-full mb-1.5">
+              <Clock className="w-3 h-3 text-[#F28C28]" />
               <span>Database Integration Pending</span>
             </div>
-            <h3 className="text-sm font-bold text-[#11145A]">
+            <h3 className="text-sm font-extrabold text-[#0B1238]">
               Live Balances & Settlements Will Compute From Real Expenses
             </h3>
-            <p className="text-xs text-[#172B4D]/70 mt-0.5 leading-relaxed">
-              This view shows your real database-backed trip members below. Balance totals and debt
-              transfers will be calculated once expenses and settlements are integrated.
+            <p className="text-xs text-[#475569] mt-0.5 leading-relaxed">
+              This view shows your real database-backed trip participants below. Balance totals and
+              debt transfers will be calculated once expenses and settlements are integrated.
             </p>
           </div>
         </div>
       </div>
 
-      <Card className="border border-[#BCDDFC]/80">
-        <CardHeader>
+      <Card className="border border-[#D4E7FA]">
+        <CardHeader gap="sm">
           <CardTitle className="text-base">
-            Trip Members ({trip.members.length})
+            Trip Participants ({participantRoster.length})
           </CardTitle>
+          <Badge variant="sky" size="sm">
+            {memberSummary.activeCount} active
+            {memberSummary.invitedCount > 0 ? ` · ${memberSummary.invitedCount} pending` : ''}
+          </Badge>
         </CardHeader>
         <CardContent className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {trip.members.map((member) => (
+          {participantRoster.map((member) => (
             <div
               key={member.id}
-              className="p-4 rounded-xl bg-white border border-[#BCDDFC]/70 flex items-center justify-between gap-3"
+              className="p-4 rounded-xl bg-[#F6FAFF] border border-[#D4E7FA] flex items-center justify-between gap-3"
             >
               <div className="flex items-center gap-3 min-w-0">
-                <Avatar name={member.displayName} avatarUrl={member.avatarUrl} size="md" />
+                <Avatar
+                  name={member.displayName}
+                  avatarUrl={member.avatarUrl}
+                  size="md"
+                  className="ring-2 ring-white"
+                />
                 <div className="min-w-0">
-                  <p className="text-sm font-bold text-[#11145A] truncate">{member.displayName}</p>
-                  <p className="text-xs text-[#172B4D]/60 capitalize">
+                  <p className="text-sm font-bold text-[#0B1238] truncate">{member.displayName}</p>
+                  <p className="text-xs text-[#64748B] capitalize">
                     {member.role} · {member.membershipStatus}
                   </p>
                 </div>

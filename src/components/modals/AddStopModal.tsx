@@ -1,91 +1,324 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertCircle, Info } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { Input, Select } from '../ui/Input';
 import { Button } from '../ui/Button';
-import { RouteStop, TransportMode } from '../../types/trip';
+import { findStopDateConflictsWithMembers } from '../../lib/memberRules';
+import {
+  buildReorderedStopIds,
+  checkMemberStopInversionOnReorder,
+  computeAffectedLegsOnInsert,
+  computeAffectedLegsOnReorder,
+  isValidIsoDate,
+  sortTripStops,
+} from '../../lib/routeFormatting';
+import type {
+  CreateTripStopInput,
+  Trip,
+  TripLeg,
+  TripStop,
+  UpdateTripStopInput,
+} from '../../types/trip';
 
 export interface AddStopModalProps {
   isOpen: boolean;
   onClose: () => void;
-  nextOrder: number;
-  onAddStop: (stop: RouteStop) => void;
+  trip: Trip;
+  stops: TripStop[];
+  legs: TripLeg[];
+  editingStop: TripStop | null;
+  onCreateStop: (input: CreateTripStopInput) => Promise<void>;
+  onUpdateStop: (stopId: string, input: UpdateTripStopInput) => Promise<void>;
 }
 
 export const AddStopModal: React.FC<AddStopModalProps> = ({
   isOpen,
   onClose,
-  nextOrder,
-  onAddStop,
+  trip,
+  stops,
+  legs,
+  editingStop,
+  onCreateStop,
+  onUpdateStop,
 }) => {
   const [name, setName] = useState('');
   const [location, setLocation] = useState('');
   const [arrivalDate, setArrivalDate] = useState('');
   const [departureDate, setDepartureDate] = useState('');
-  const [mode, setMode] = useState<TransportMode>('train');
-  const [duration, setDuration] = useState('');
-  const [distance, setDistance] = useState('');
-  const [cost, setCost] = useState('');
+  const [sequencePosition, setSequencePosition] = useState<number>(1);
   const [notes, setNotes] = useState('');
-  const [carrier, setCarrier] = useState('');
-  const [error, setError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const wasOpenRef = useRef(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim() || !arrivalDate) {
-      setError('Please provide stop name and arrival date.');
-      return;
+  const orderedStops = useMemo(() => sortTripStops(stops), [stops]);
+  const editingIndex = editingStop
+    ? orderedStops.findIndex((stop) => stop.id === editingStop.id)
+    : -1;
+  const isEditingTargetMissing = Boolean(isOpen && editingStop && editingIndex === -1);
+  const maxPosition = editingStop ? Math.max(1, orderedStops.length) : orderedStops.length + 1;
+
+  useEffect(() => {
+    if (isOpen && !wasOpenRef.current) {
+      if (editingStop) {
+        const currentPos = editingIndex >= 0 ? editingIndex + 1 : 1;
+        setName(editingStop.name);
+        setLocation(editingStop.location);
+        setArrivalDate(editingStop.arrivalDate);
+        setDepartureDate(editingStop.departureDate);
+        setSequencePosition(currentPos);
+        setNotes(editingStop.notes);
+      } else {
+        const lastStop = orderedStops[orderedStops.length - 1];
+        const suggestedDate = lastStop?.departureDate || trip.startDate;
+        setName('');
+        setLocation('');
+        setArrivalDate(suggestedDate);
+        setDepartureDate(suggestedDate);
+        setSequencePosition(orderedStops.length + 1);
+        setNotes('');
+      }
+      setError(null);
     }
-    setError('');
+    wasOpenRef.current = isOpen;
+  }, [isOpen, editingStop, editingIndex, orderedStops, trip.startDate]);
 
-    const newStop: RouteStop = {
-      id: `stop-${Date.now()}`,
-      name: name.trim(),
-      location: location.trim() || name.trim(),
-      arrivalDate,
-      departureDate: departureDate || arrivalDate,
-      order: nextOrder,
-      notes: notes.trim(),
-      transportToNext: duration
-        ? {
-            mode,
-            duration: duration.trim(),
-            distance: distance.trim() || '120 km',
-            estCost: Number(cost) || 45,
-            carrier: carrier.trim() || undefined,
-          }
-        : undefined,
-    };
+  useEffect(() => {
+    if (!isOpen) return;
+    setSequencePosition((prev) => {
+      const clamped = Math.max(1, Math.min(maxPosition, prev));
+      return clamped === prev ? prev : clamped;
+    });
+  }, [isOpen, maxPosition]);
 
-    onAddStop(newStop);
-    setName('');
-    setLocation('');
-    setDuration('');
-    setCarrier('');
-    setNotes('');
+  const stopDateConflicts = useMemo(
+    () =>
+      editingStop && !isEditingTargetMissing
+        ? findStopDateConflictsWithMembers(
+            editingStop.id,
+            arrivalDate,
+            departureDate,
+            trip.members,
+          )
+        : [],
+    [editingStop, isEditingTargetMissing, arrivalDate, departureDate, trip.members],
+  );
+
+  const handleClose = () => {
+    if (isSubmitting) return;
+    setError(null);
     onClose();
   };
+
+  const getStopNameById = (stopId: string): string =>
+    orderedStops.find((stop) => stop.id === stopId)?.name || 'Unknown stop';
+
+  const effectivePosition = Math.max(1, Math.min(maxPosition, sequencePosition));
+
+  let legWarning: string | null = null;
+  let memberInversionWarning: string | null = null;
+
+  if (!editingStop) {
+    const { splitLeg, removedLegs } = computeAffectedLegsOnInsert(
+      orderedStops,
+      legs,
+      effectivePosition,
+    );
+    if (removedLegs.length > 0) {
+      if (splitLeg && removedLegs.length === 1) {
+        legWarning = `Inserting here splits "${getStopNameById(splitLeg.fromStopId)} → ${getStopNameById(splitLeg.toStopId)}" and removes its direct transport leg.`;
+      } else {
+        const summary = removedLegs
+          .map((leg) => `${getStopNameById(leg.fromStopId)} → ${getStopNameById(leg.toStopId)}`)
+          .join(', ');
+        legWarning = `Inserting here will remove ${removedLegs.length} non-consecutive transport ${
+          removedLegs.length === 1 ? 'leg' : 'legs'
+        }: ${summary}.`;
+      }
+    }
+  } else if (editingIndex >= 0 && effectivePosition !== editingIndex + 1) {
+    const newOrderIds = buildReorderedStopIds(orderedStops, editingStop.id, effectivePosition);
+    const { removedLegs } = computeAffectedLegsOnReorder(orderedStops, legs, newOrderIds);
+    if (removedLegs.length > 0) {
+      const summary = removedLegs
+        .map((leg) => `${getStopNameById(leg.fromStopId)} → ${getStopNameById(leg.toStopId)}`)
+        .join(', ');
+      legWarning = `Moving this stop will remove ${removedLegs.length} non-consecutive transport ${
+        removedLegs.length === 1 ? 'leg' : 'legs'
+      }: ${summary}.`;
+    }
+    const invertedMembers = checkMemberStopInversionOnReorder(trip.members, newOrderIds);
+    if (invertedMembers.length > 0) {
+      const memberNames = invertedMembers.map((member) => member.displayName).join(', ');
+      memberInversionWarning = `Cannot move stop to this position because leave stop would precede join stop for: ${memberNames}.`;
+    }
+  }
+
+  const datesOutsideTrip =
+    isValidIsoDate(arrivalDate) &&
+    isValidIsoDate(departureDate) &&
+    departureDate >= arrivalDate &&
+    (arrivalDate < trip.startDate || departureDate > trip.endDate);
+
+  const stopDateConflictSummary =
+    stopDateConflicts.length > 0
+      ? `Cannot save these stop dates because they conflict with member attendance schedules (${stopDateConflicts.map((c) => c.reason).join('; ')}). Update member attendance first or adjust dates.`
+      : null;
+
+  const isFormLocked = isSubmitting || isEditingTargetMissing;
+
+  const handleSubmit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (isSubmitting) return;
+
+    if (isEditingTargetMissing) {
+      setError(
+        'This stop is no longer present in the itinerary (it may have been deleted in another session). Close this dialog to refresh.',
+      );
+      return;
+    }
+
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      setError('Stop name is required.');
+      return;
+    }
+
+    if (!isValidIsoDate(arrivalDate) || !isValidIsoDate(departureDate)) {
+      setError('Please enter valid arrival and departure dates.');
+      return;
+    }
+
+    if (departureDate < arrivalDate) {
+      setError('Departure date must be on or after the arrival date.');
+      return;
+    }
+
+    if (stopDateConflictSummary) {
+      setError(stopDateConflictSummary);
+      return;
+    }
+
+    if (memberInversionWarning) {
+      setError(memberInversionWarning);
+      return;
+    }
+
+    setError(null);
+    setIsSubmitting(true);
+    try {
+      if (editingStop) {
+        await onUpdateStop(editingStop.id, {
+          name: trimmedName,
+          location: location.trim(),
+          arrivalDate,
+          departureDate,
+          notes,
+          targetOrder: effectivePosition,
+        });
+      } else {
+        await onCreateStop({
+          name: trimmedName,
+          location: location.trim(),
+          arrivalDate,
+          departureDate,
+          notes,
+          position: effectivePosition,
+        });
+      }
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to save stop.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const positionOptions = editingStop
+    ? orderedStops.map((stop, idx) => {
+        const pos = idx + 1;
+        const label =
+          pos === 1
+            ? `Stop ${pos} (First stop)`
+            : pos === orderedStops.length
+            ? `Stop ${pos} (Final stop)`
+            : `Stop ${pos} (Currently ${stop.name})`;
+        return { value: String(pos), label };
+      })
+    : Array.from({ length: orderedStops.length + 1 }, (_, idx) => {
+        const pos = idx + 1;
+        if (orderedStops.length === 0) {
+          return { value: '1', label: 'Stop 1 (First stop)' };
+        }
+        if (pos === 1) {
+          return { value: '1', label: `Stop 1 (Before ${orderedStops[0].name})` };
+        }
+        if (pos === orderedStops.length + 1) {
+          return {
+            value: String(pos),
+            label: `Stop ${pos} (End of route, after ${orderedStops[orderedStops.length - 1].name})`,
+          };
+        }
+        return {
+          value: String(pos),
+          label: `Stop ${pos} (Between ${orderedStops[pos - 2].name} & ${orderedStops[pos - 1].name})`,
+        };
+      });
 
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
-      title="Add Multi-Stop Destination"
-      description="Plan new route waypoints and specify transport mode to the next leg."
+      onClose={handleClose}
+      title={editingStop ? `Edit Stop: ${editingStop.name}` : 'Add Route Stop'}
+      description="Enter waypoint details, dates, and position along your trip itinerary."
       maxWidth="md"
       footer={
         <>
-          <Button variant="ghost" size="sm" onClick={onClose} type="button">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={handleClose}
+            type="button"
+            disabled={isSubmitting}
+          >
             Cancel
           </Button>
-          <Button variant="primary" size="sm" onClick={handleSubmit} type="button">
-            Add Stop
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => void handleSubmit()}
+            type="button"
+            isLoading={isSubmitting}
+            disabled={
+              isEditingTargetMissing ||
+              Boolean(memberInversionWarning) ||
+              Boolean(stopDateConflictSummary)
+            }
+          >
+            {editingStop ? 'Save Stop Changes' : 'Add Stop'}
           </Button>
         </>
       }
     >
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4" noValidate>
+        {isEditingTargetMissing && (
+          <div
+            role="alert"
+            className="p-3 bg-[#FFF1F2] border border-[#FECDD3] rounded-xl flex items-start gap-2 text-xs text-[#BE123C] font-medium"
+          >
+            <AlertCircle className="w-4 h-4 text-[#E11D48] shrink-0 mt-0.5" />
+            <span>
+              This stop was deleted or is no longer present in the trip itinerary. Cancel and
+              close this dialog to inspect the latest route.
+            </span>
+          </div>
+        )}
+
         {error && (
-          <div className="p-3 bg-[#DC4C4C]/10 border border-[#DC4C4C]/30 rounded-xl text-xs text-[#DC4C4C] font-medium">
+          <div
+            role="alert"
+            className="p-3 bg-[#FFF1F2] border border-[#FECDD3] rounded-xl text-xs text-[#BE123C] font-medium"
+          >
             {error}
           </div>
         )}
@@ -95,22 +328,25 @@ export const AddStopModal: React.FC<AddStopModalProps> = ({
           placeholder="e.g. Vienna, Austria"
           value={name}
           onChange={(e) => setName(e.target.value)}
+          disabled={isFormLocked}
           required
         />
 
         <Input
-          label="Detailed Location / Region"
-          placeholder="e.g. Inner City & Ringstrasse"
+          label="Location / Area (Manual Entry)"
+          placeholder="e.g. Innere Stadt, Austria"
           value={location}
           onChange={(e) => setLocation(e.target.value)}
+          disabled={isFormLocked}
         />
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Input
             label="Arrival Date"
             type="date"
             value={arrivalDate}
             onChange={(e) => setArrivalDate(e.target.value)}
+            disabled={isFormLocked}
             required
           />
           <Input
@@ -118,67 +354,67 @@ export const AddStopModal: React.FC<AddStopModalProps> = ({
             type="date"
             value={departureDate}
             onChange={(e) => setDepartureDate(e.target.value)}
+            disabled={isFormLocked}
+            required
           />
         </div>
 
-        <div className="pt-2 border-t border-[#E8F5FF]">
-          <h4 className="text-xs font-bold text-[#11145A] uppercase tracking-wider mb-2">
-            Transit to Next Stop (Optional)
-          </h4>
-          <div className="grid grid-cols-2 gap-3 mb-3">
-            <Select
-              label="Transport Mode"
-              value={mode}
-              onChange={(e) => setMode(e.target.value as TransportMode)}
-              options={[
-                { value: 'train', label: '🚆 Train / Rail' },
-                { value: 'flight', label: '✈️ Flight' },
-                { value: 'car', label: '🚗 Car / Rental' },
-                { value: 'bus', label: '🚌 Bus / Coach' },
-                { value: 'ferry', label: '⛵ Ferry / Boat' },
-                { value: 'walking', label: '🚶 Hiking / Walk' },
-              ]}
-            />
-            <Input
-              label="Estimated Duration"
-              placeholder="e.g. 2h 45m"
-              value={duration}
-              onChange={(e) => setDuration(e.target.value)}
-            />
+        {datesOutsideTrip && (
+          <div className="p-3 rounded-xl bg-[#F0F7FF] border border-[#D4E7FA] flex items-start gap-2 text-xs text-[#334155]">
+            <Info className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" />
+            <span>
+              Notice: These dates fall outside the trip window ({trip.startDate} to {trip.endDate}
+              ). You can still save them if your itinerary extends beyond planned dates.
+            </span>
           </div>
+        )}
 
-          <div className="grid grid-cols-2 gap-3">
-            <Input
-              label="Distance / Route"
-              placeholder="e.g. 240 km"
-              value={distance}
-              onChange={(e) => setDistance(e.target.value)}
-            />
-            <Input
-              label="Est. Cost per person ($)"
-              type="number"
-              placeholder="e.g. 65"
-              value={cost}
-              onChange={(e) => setCost(e.target.value)}
-            />
+        {stopDateConflictSummary && (
+          <div className="p-3 rounded-xl bg-[#FFF1F2] border border-[#FECDD3] flex items-start gap-2 text-xs text-[#BE123C] font-medium">
+            <AlertCircle className="w-4 h-4 text-[#E11D48] shrink-0 mt-0.5" />
+            <span>{stopDateConflictSummary}</span>
           </div>
+        )}
 
-          <div className="mt-3">
-            <Input
-              label="Carrier / Line Name"
-              placeholder="e.g. ÖBB Railjet 162"
-              value={carrier}
-              onChange={(e) => setCarrier(e.target.value)}
-            />
-          </div>
-        </div>
-
-        <Input
-          label="Stop Notes"
-          placeholder="e.g. Hotel check-in code, key sights, luggage storage"
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
+        <Select
+          label="Itinerary Position"
+          value={String(effectivePosition)}
+          onChange={(e) => setSequencePosition(Number(e.target.value))}
+          disabled={isFormLocked || positionOptions.length <= 1}
+          options={positionOptions}
         />
+
+        {memberInversionWarning && (
+          <div className="p-3 rounded-xl bg-[#FFF1F2] border border-[#FECDD3] flex items-start gap-2 text-xs text-[#BE123C] font-medium">
+            <AlertCircle className="w-4 h-4 text-[#E11D48] shrink-0 mt-0.5" />
+            <span>{memberInversionWarning}</span>
+          </div>
+        )}
+
+        {legWarning && !memberInversionWarning && !stopDateConflictSummary && (
+          <div className="p-3 rounded-xl bg-[#FFF4E8] border border-[#F28C28]/40 flex items-start gap-2 text-xs text-[#92400E]">
+            <AlertCircle className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" />
+            <span>{legWarning}</span>
+          </div>
+        )}
+
+        <div>
+          <label
+            htmlFor="stop-notes-input"
+            className="block text-xs font-semibold text-[#0B1238] uppercase tracking-wider mb-1.5"
+          >
+            Stop Notes (Optional)
+          </label>
+          <textarea
+            id="stop-notes-input"
+            rows={3}
+            placeholder="Hotel address, check-in window, luggage lockers, or sights..."
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            disabled={isFormLocked}
+            className="w-full rounded-xl bg-white border border-[#D4E7FA] hover:border-[#9CC8F5] text-sm text-[#0B1238] placeholder-[#64748B]/70 py-2.5 px-3.5 transition-colors focus:outline-none focus:ring-2 focus:ring-[#0284C7] focus:border-[#0284C7] disabled:bg-[#F0F7FF] disabled:cursor-not-allowed"
+          />
+        </div>
       </form>
     </Modal>
   );

@@ -63,7 +63,7 @@ export const Avatar: React.FC<AvatarProps> = ({
         src={safeSrc}
         alt={name}
         onError={() => setImgError(true)}
-        className={`${sizeMap[size]} rounded-full object-cover border border-[#BCDDFC] shrink-0 bg-[#E8F5FF] ${className}`}
+        className={`${sizeMap[size]} rounded-full object-cover border border-[#D4E7FA] shrink-0 bg-[#F0F7FF] ${className}`}
       />
     );
   }
@@ -71,7 +71,7 @@ export const Avatar: React.FC<AvatarProps> = ({
   return (
     <div
       aria-label={name}
-      className={`${sizeMap[size]} rounded-full bg-[#11145A] text-white flex items-center justify-center font-bold shrink-0 ${className}`}
+      className={`${sizeMap[size]} rounded-full bg-gradient-to-br from-[#0B1238] to-[#1D3273] text-white flex items-center justify-center font-bold shrink-0 ${className}`}
     >
       {getInitials(name)}
     </div>
