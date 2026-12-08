@@ -165,7 +165,7 @@ test('routeService handles parallel route fetch, stop insert-between fallback sa
     () =>
       upsertTripLeg(
         't1',
-        { fromStopId: 's1', toStopId: 's3', transportMode: 'bike', durationMinutes: 60, distanceKm: 50, estimatedCostMinor: 500, notes: '' },
+        { fromStopId: 's1', toStopId: 's3', transportMode: 'bike', durationMinutes: 60, distanceKm: 50, estimatedCostMinor: 500, carrier: null, bookingRef: null, notes: '' },
         null,
         stops,
         client,
@@ -175,7 +175,7 @@ test('routeService handles parallel route fetch, stop insert-between fallback sa
 
   const legId = await upsertTripLeg(
     't1',
-    { fromStopId: 's1', toStopId: 's2', transportMode: 'bike', durationMinutes: 150, distanceKm: 145.5, estimatedCostMinor: 120000, notes: '' },
+    { fromStopId: 's1', toStopId: 's2', transportMode: 'bike', durationMinutes: 150, distanceKm: 145.5, estimatedCostMinor: 120000, carrier: 'Royal Enfield', bookingRef: null, notes: '' },
     null,
     stops,
     client,
@@ -251,6 +251,7 @@ test('expensesService routes v1/v2 RPCs, falls back cleanly, maps 40001 concurre
     paidByMemberId: 'm1',
     expenseDate: '2026-12-11',
     splitType: 'equal' as const,
+    stopId: null as string | null,
     participants: [
       { memberId: 'm1', shareMinor: 10000 },
       { memberId: 'm2', shareMinor: 10000 },
@@ -288,8 +289,8 @@ test('expensesService routes v1/v2 RPCs, falls back cleanly, maps 40001 concurre
 });
 
 test('settlementsService validates transfers, pending->cancelled trigger rules, and immutable reversals', async () => {
-  let capturedUpdate: Record<string, unknown> | null = null;
-  let capturedInsert: Record<string, unknown> | null = null;
+  const capturedUpdates: Array<Record<string, unknown>> = [];
+  const capturedInserts: Array<Record<string, unknown>> = [];
 
   const client = {
     from: () => ({
@@ -319,11 +320,11 @@ test('settlementsService validates transfers, pending->cancelled trigger rules, 
         }),
       }),
       insert: (payload: Record<string, unknown>) => {
-        capturedInsert = payload;
+        capturedInserts.push(payload);
         return { select: () => ({ single: async () => ({ data: { id: 'stl-new' }, error: null }) }) };
       },
       update: (payload: Record<string, unknown>) => {
-        capturedUpdate = payload;
+        capturedUpdates.push(payload);
         return {
           eq: () => ({
             eq: () => ({ select: () => ({ maybeSingle: async () => ({ data: { id: 'stl-1' }, error: null }) }) }),
@@ -351,20 +352,20 @@ test('settlementsService validates transfers, pending->cancelled trigger rules, 
     await createTripSettlement('t1', 'u1', 'inr', { fromMemberId: 'm2', toMemberId: 'm1', amountMinor: 5000, status: 'pending' }, client),
     'stl-new',
   );
-  assert.equal(capturedInsert?.currency, 'INR');
+  assert.equal(capturedInserts.at(-1)?.currency, 'INR');
 
   // Cancellation must NOT send payment_method / payment_reference (guard_settlement_mutations trigger rule)
   await updateTripSettlementStatus('stl-1', 'cancelled', 'UPI', 'REF', client);
-  assert.deepEqual(capturedUpdate, { status: 'cancelled' });
+  assert.deepEqual(capturedUpdates.at(-1), { status: 'cancelled' });
 
   await updateTripSettlementStatus('stl-1', 'settled', 'UPI', 'UTR999', client);
-  assert.deepEqual(capturedUpdate, { status: 'settled', payment_method: 'UPI', payment_reference: 'UTR999' });
+  assert.deepEqual(capturedUpdates.at(-1), { status: 'settled', payment_method: 'UPI', payment_reference: 'UTR999' });
 
   const original: SettlementRecord = list[0];
   assert.equal(await reverseTripSettlement('t1', 'u1', original, client), 'stl-new');
-  assert.equal(capturedInsert?.from_member_id, original.toMemberId);
-  assert.equal(capturedInsert?.to_member_id, original.fromMemberId);
-  assert.equal(capturedInsert?.reverses_settlement_id, original.id);
+  assert.equal(capturedInserts.at(-1)?.from_member_id, original.toMemberId);
+  assert.equal(capturedInserts.at(-1)?.to_member_id, original.fromMemberId);
+  assert.equal(capturedInserts.at(-1)?.reverses_settlement_id, original.id);
 
   await assert.rejects(
     () => reverseTripSettlement('t1', 'u1', { ...original, status: 'pending' }, client),

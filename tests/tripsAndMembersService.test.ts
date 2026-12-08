@@ -228,6 +228,7 @@ test('createTrip and updateTrip enforce validation and unauthorized RLS empty-ro
           destination: 'Goa',
           description: '',
           emoji: '🏖️',
+          coverImageUrl: null,
           startDate: '2026-12-10',
           endDate: '2026-12-15',
           status: 'ongoing',
@@ -244,13 +245,13 @@ test('createTrip and updateTrip enforce validation and unauthorized RLS empty-ro
 test('membersService guards duplicates, self-invite, unauthorized role updates, removal, reinstatement, and leave_trip', async () => {
   const rpcCalls: Array<{ fn: string; args: unknown }> = [];
   let deleteCalled = false;
-  let softRemovePayload: Record<string, unknown> | null = null;
+  const updatePayloads: Array<Record<string, unknown>> = [];
 
   const client = {
     from: () => ({
       insert: () => ({ select: () => ({ single: async () => ({ data: { id: 'm-new' }, error: null }) }) }),
       update: (payload: Record<string, unknown>) => {
-        softRemovePayload = payload;
+        updatePayloads.push(payload);
         return {
           eq: () => ({
             eq: () => ({
@@ -361,7 +362,7 @@ test('membersService guards duplicates, self-invite, unauthorized role updates, 
   assert.equal(deleteCalled, true);
 
   await removeTripMember('t1', baseMember, client);
-  assert.deepEqual(softRemovePayload, { membership_status: 'removed' });
+  assert.deepEqual(updatePayloads.at(-1), { membership_status: 'removed' });
 
   await reinstateTripMember(
     't1',
@@ -370,7 +371,7 @@ test('membersService guards duplicates, self-invite, unauthorized role updates, 
     undefined,
     client,
   );
-  assert.equal(softRemovePayload?.membership_status, 'active');
+  assert.equal(updatePayloads.at(-1)?.membership_status, 'active');
 
   const leftId = await leaveTripMembership('t1', '2026-12-13', client);
   assert.equal(leftId, 'm-accepted');

@@ -148,7 +148,7 @@ test('resendConfirmationForEmail and signOutAccount handle errors and success', 
 });
 
 test('profileService loads and validates profile updates including avatar URL security', async () => {
-  let capturedUpdate: Record<string, unknown> | null = null;
+  const capturedUpdates: Array<Record<string, unknown>> = [];
   const mockClient = {
     from: () => ({
       select: () => ({
@@ -167,7 +167,7 @@ test('profileService loads and validates profile updates including avatar URL se
         }),
       }),
       update: (payload: Record<string, unknown>) => {
-        capturedUpdate = payload;
+        capturedUpdates.push(payload);
         return {
           eq: () => ({
             select: () => ({
@@ -193,7 +193,10 @@ test('profileService loads and validates profile updates including avatar URL se
   const profile = await fetchCurrentUserProfile('u1', mockClient);
   assert.equal(profile?.fullName, 'Aarav Sharma');
 
-  await assert.rejects(() => updateCurrentUserProfile('u1', { fullName: '   ' }, mockClient), /blank/i);
+  await assert.rejects(
+    () => updateCurrentUserProfile('u1', { fullName: '   ', avatarUrl: null }, mockClient),
+    /blank/i,
+  );
   await assert.rejects(
     () => updateCurrentUserProfile('u1', { fullName: 'Aarav', avatarUrl: 'javascript:alert(1)' }, mockClient),
     /http:\/\/ or https:\/\//i,
@@ -205,7 +208,7 @@ test('profileService loads and validates profile updates including avatar URL se
     mockClient,
   );
   assert.equal(updated.fullName, 'Aarav S.');
-  assert.deepEqual(capturedUpdate, {
+  assert.deepEqual(capturedUpdates.at(-1), {
     full_name: 'Aarav S.',
     avatar_url: 'https://example.com/pic.png',
   });
