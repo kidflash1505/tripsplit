@@ -12,6 +12,7 @@ import {
   Plus,
   Receipt,
   Scale,
+  Sparkles,
   UserCog,
 } from 'lucide-react';
 import { Button } from '../ui/Button';
@@ -29,6 +30,7 @@ export interface SidebarProps {
   onSelectTrip: (tripId: string) => void;
   onOpenCreateTrip: () => void;
   onOpenJoinTrip?: () => void;
+  onOpenDemo?: () => void;
   userDisplayName: string;
   userEmail: string;
   userAvatarUrl?: string | null;
@@ -46,6 +48,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectTrip,
   onOpenCreateTrip,
   onOpenJoinTrip,
+  onOpenDemo,
   userDisplayName,
   userEmail,
   userAvatarUrl,
@@ -207,6 +210,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <p className="text-[11px] text-ink-muted truncate">{userEmail || 'Verified account'}</p>
           </div>
         </div>
+
+        {onOpenDemo && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={onOpenDemo}
+            leftIcon={<Sparkles className="w-3.5 h-3.5 text-accent" />}
+            className="w-full justify-start bg-surface border border-border-main"
+          >
+            Interactive Rajasthan Demo
+          </Button>
+        )}
 
         <div className="flex items-center gap-2">
           {onOpenEditProfile && (

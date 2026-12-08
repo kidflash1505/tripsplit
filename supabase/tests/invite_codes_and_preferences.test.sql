@@ -369,7 +369,7 @@ SELECT lives_ok(
 -- Test 16: Direct profile updates cannot persist incomplete theme JSON
 SELECT throws_ok(
   $sql$
-    DO $
+    DO $$
     DECLARE v_uid uuid := current_setting('tripsplit.i_owner_uid')::uuid;
     BEGIN
       PERFORM set_config('request.jwt.claims', json_build_object('sub', v_uid, 'role', 'authenticated')::text, true);
@@ -378,7 +378,7 @@ SELECT throws_ok(
       SET theme_preference = '{"mode":"dark"}'::jsonb
       WHERE id = v_uid;
     END;
-    $;
+    $$;
   $sql$,
   '23514',
   NULL,

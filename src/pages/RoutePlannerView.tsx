@@ -4,6 +4,7 @@ import {
   ArrowDown,
   ArrowRight,
   ArrowUp,
+  Bike,
   Bus,
   Calendar,
   Car,
@@ -85,6 +86,7 @@ const MODE_ICON_MAP: Record<TransportMode, React.ReactNode> = {
   train: <Train className="w-4 h-4" />,
   car: <Car className="w-4 h-4" />,
   bus: <Bus className="w-4 h-4" />,
+  bike: <Bike className="w-4 h-4" />,
   ferry: <Ship className="w-4 h-4" />,
   walking: <Footprints className="w-4 h-4" />,
 };
@@ -113,6 +115,7 @@ export const RoutePlannerView: React.FC<RoutePlannerViewProps> = ({
 }) => {
   const [isStopModalOpen, setIsStopModalOpen] = useState(false);
   const [editingStop, setEditingStop] = useState<TripStop | null>(null);
+  const [insertStopPosition, setInsertStopPosition] = useState<number | null>(null);
   const [legModalContext, setLegModalContext] = useState<{
     fromStop: TripStop;
     toStop: TripStop;
@@ -134,6 +137,7 @@ export const RoutePlannerView: React.FC<RoutePlannerViewProps> = ({
   useEffect(() => {
     setIsStopModalOpen(false);
     setEditingStop(null);
+    setInsertStopPosition(null);
     setLegModalContext(null);
     setDeleteStopTarget(null);
     setDeleteLegTarget(null);
@@ -291,11 +295,19 @@ export const RoutePlannerView: React.FC<RoutePlannerViewProps> = ({
 
   const openAddStopModal = () => {
     setEditingStop(null);
+    setInsertStopPosition(null);
+    setIsStopModalOpen(true);
+  };
+
+  const openAddStopBetweenModal = (position: number) => {
+    setEditingStop(null);
+    setInsertStopPosition(position);
     setIsStopModalOpen(true);
   };
 
   const openEditStopModal = (stop: TripStop) => {
     setEditingStop(stop);
+    setInsertStopPosition(null);
     setIsStopModalOpen(true);
   };
 
@@ -955,13 +967,26 @@ export const RoutePlannerView: React.FC<RoutePlannerViewProps> = ({
                                 toStop: nextStop,
                                 fromStopNumber: idx + 1,
                                 toStopNumber: idx + 2,
-                                existingLeg: null,
+                                existingLeg: consecutiveLeg ?? null,
                               })
                             }
                           >
                             Add Transport Leg
                           </Button>
                         )}
+                      </div>
+                    )}
+                    {userCanEditRoute && (
+                      <div className="ml-4 sm:ml-6 mt-2 flex items-center justify-end">
+                        <button
+                          type="button"
+                          disabled={isRouteMutating}
+                          onClick={() => openAddStopBetweenModal(idx + 2)}
+                          className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-brand hover:text-accent bg-surface border border-border-main hover:border-brand/40 rounded-full px-3 py-1 shadow-2xs transition-colors disabled:opacity-50"
+                        >
+                          <Plus className="w-3 h-3" />
+                          <span>Add Stop Between</span>
+                        </button>
                       </div>
                     )}
                   </div>
@@ -1025,11 +1050,13 @@ export const RoutePlannerView: React.FC<RoutePlannerViewProps> = ({
         onClose={() => {
           setIsStopModalOpen(false);
           setEditingStop(null);
+          setInsertStopPosition(null);
         }}
         trip={trip}
         stops={orderedStops}
         legs={legs}
         editingStop={editingStop}
+        initialPosition={insertStopPosition}
         onCreateStop={handleCreateStopSubmit}
         onUpdateStop={handleUpdateStopSubmit}
       />

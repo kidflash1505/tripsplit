@@ -13,6 +13,7 @@ import { LiveBalancesView } from './pages/LiveBalancesView';
 import { AnalyticsSettlementView } from './pages/AnalyticsSettlementView';
 import { AppearanceSettingsView } from './pages/AppearanceSettingsView';
 import { AuthView } from './pages/AuthView';
+import { DemoWorkspaceView } from './pages/DemoWorkspaceView';
 import { JoinTripView } from './pages/JoinTripView';
 import { CreateTripModal } from './components/modals/CreateTripModal';
 import { EditProfileModal } from './components/modals/EditProfileModal';
@@ -23,6 +24,7 @@ import { useTheme } from './context/ThemeContext';
 import { useTripExpenses } from './hooks/useTripExpenses';
 import { useTripMembers } from './hooks/useTripMembers';
 import { useTripRoute } from './hooks/useTripRoute';
+import { useTripSettlements } from './hooks/useTripSettlements';
 import { useTripsWorkspace } from './hooks/useTripsWorkspace';
 import type { DestinationPhotoPreset } from './lib/destinationImages';
 import {
@@ -33,12 +35,14 @@ import {
 import { sortTripStops } from './lib/routeFormatting';
 import type {
   CreateExpenseInput,
+  CreateSettlementInput,
   CreateTripInput,
   NavigationPage,
   Trip,
   TripInvitePreview,
   TripLeg,
   TripStop,
+  TripStatus,
   UpdateExpenseInput,
   UpdateProfileInput,
   UpdateTripInput,
@@ -52,6 +56,7 @@ interface TripSplitWorkspaceProps {
   onDismissSignOutError: () => void;
   requestedTripId?: string | null;
   onConsumeRequestedTrip?: () => void;
+  onOpenDemo?: () => void;
 }
 
 function countConsecutiveLegs(stops: TripStop[], legs: TripLeg[]): number {
@@ -90,6 +95,7 @@ function TripSplitWorkspace({
   onDismissSignOutError,
   requestedTripId = null,
   onConsumeRequestedTrip,
+  onOpenDemo,
 }: TripSplitWorkspaceProps) {
   const [currentPage, setCurrentPage] = useState<NavigationPage>('dashboard');
   const [isCreateTripOpen, setIsCreateTripOpen] = useState(false);
@@ -113,6 +119,7 @@ function TripSplitWorkspace({
     retryAll,
     createNewTrip,
     editTrip,
+    setTripStatus,
     updateProfile,
   } = useTripsWorkspace(user);
 
@@ -160,6 +167,7 @@ function TripSplitWorkspace({
     updateMemberAttendance,
     removeMember,
     reinstateMember,
+    leaveCurrentTrip,
   } = useTripMembers({
     activeTrip,
     currentUserEmail: email,
@@ -179,6 +187,22 @@ function TripSplitWorkspace({
   } = useTripExpenses({
     tripId: activeTrip?.id ?? null,
     canReadExpenses: canReadActiveRoute,
+  });
+
+  const {
+    settlements,
+    isLoading: isSettlementsLoading,
+    error: settlementsError,
+    isMutating: isSettlementMutating,
+    refreshSettlements,
+    recordSettlement,
+    updateSettlementStatus,
+    reverseSettlement,
+  } = useTripSettlements({
+    tripId: activeTrip?.id ?? null,
+    currency: activeTrip?.currency ?? null,
+    userId: user.id,
+    canReadSettlements: canReadActiveRoute,
   });
 
   useEffect(() => {
@@ -259,6 +283,34 @@ function TripSplitWorkspace({
     [editExpense],
   );
 
+  const handleRecordSettlement = useCallback(
+    async (input: CreateSettlementInput) => {
+      await recordSettlement(input);
+    },
+    [recordSettlement],
+  );
+
+  const handleUpdateSettlementStatus = useCallback(
+    async (settlementId: string, nextStatus: 'settled' | 'cancelled') => {
+      await updateSettlementStatus(settlementId, nextStatus);
+    },
+    [updateSettlementStatus],
+  );
+
+  const handleReverseSettlement = useCallback(
+    async (original: Parameters<typeof reverseSettlement>[0]) => {
+      await reverseSettlement(original);
+    },
+    [reverseSettlement],
+  );
+
+  const handleUpdateTripStatus = useCallback(
+    async (tripId: string, status: TripStatus) => {
+      await setTripStatus(tripId, status);
+    },
+    [setTripStatus],
+  );
+
   return (
     <div className="min-h-screen bg-canvas text-ink flex flex-col lg:flex-row antialiased font-sans">
       {/* Desktop Sidebar */}
@@ -271,6 +323,7 @@ function TripSplitWorkspace({
         onSelectTrip={selectTrip}
         onOpenCreateTrip={() => handleOpenCreateTrip()}
         onOpenJoinTrip={() => setIsJoinTripOpen(true)}
+        onOpenDemo={onOpenDemo}
         userDisplayName={displayName}
         userEmail={email}
         userAvatarUrl={avatarUrl}
@@ -291,6 +344,7 @@ function TripSplitWorkspace({
           onSelectTrip={selectTrip}
           onOpenCreateTrip={() => handleOpenCreateTrip()}
           onOpenJoinTrip={() => setIsJoinTripOpen(true)}
+          onOpenDemo={onOpenDemo}
           userDisplayName={displayName}
           userEmail={email}
           userAvatarUrl={avatarUrl}
@@ -304,6 +358,7 @@ function TripSplitWorkspace({
           currentPage={currentPage}
           activeTrip={activeTrip}
           onNavigate={setCurrentPage}
+          onOpenDemo={onOpenDemo}
           onOpenJoinTrip={() => setIsJoinTripOpen(true)}
           onOpenCreateTrip={() => handleOpenCreateTrip()}
           onOpenEditProfile={() => setIsEditProfileOpen(true)}
@@ -421,6 +476,7 @@ function TripSplitWorkspace({
               onUpdateMemberAttendance={updateMemberAttendance}
               onRemoveMember={removeMember}
               onReinstateMember={reinstateMember}
+              onLeaveTrip={leaveCurrentTrip}
             />
           )}
 
@@ -478,22 +534,47 @@ function TripSplitWorkspace({
           {currentPage === 'live-balances' && (
             <LiveBalancesView
               trip={activeTrip}
-              isLoading={isTripsLoading}
-              error={tripsError}
-              onRetry={() => void retryAll()}
+              currentUserId={user.id}
+              expenses={expenses}
+              settlements={settlements}
+              isLoading={isTripsLoading || isExpensesLoading || isSettlementsLoading}
+              error={tripsError ?? expensesError ?? settlementsError}
+              isMutating={isSettlementMutating}
+              acceptingTripId={acceptingTripId}
+              onRetry={() => {
+                void retryAll();
+                void refreshExpenses();
+                void refreshSettlements();
+              }}
               onOpenCreateTrip={() => handleOpenCreateTrip()}
               onNavigate={setCurrentPage}
+              onAcceptInvite={acceptInvite}
+              onRecordSettlement={handleRecordSettlement}
             />
           )}
 
           {currentPage === 'analytics-settlement' && (
             <AnalyticsSettlementView
               trip={activeTrip}
-              isLoading={isTripsLoading}
-              error={tripsError}
-              onRetry={() => void retryAll()}
+              currentUserId={user.id}
+              expenses={expenses}
+              settlements={settlements}
+              isLoading={isTripsLoading || isExpensesLoading || isSettlementsLoading}
+              error={tripsError ?? expensesError ?? settlementsError}
+              isMutating={isSettlementMutating}
+              acceptingTripId={acceptingTripId}
+              onRetry={() => {
+                void retryAll();
+                void refreshExpenses();
+                void refreshSettlements();
+              }}
               onOpenCreateTrip={() => handleOpenCreateTrip()}
               onNavigate={setCurrentPage}
+              onAcceptInvite={acceptInvite}
+              onRecordSettlement={handleRecordSettlement}
+              onUpdateSettlementStatus={handleUpdateSettlementStatus}
+              onReverseSettlement={handleReverseSettlement}
+              onUpdateTripStatus={handleUpdateTripStatus}
             />
           )}
 
@@ -529,11 +610,24 @@ function TripSplitWorkspace({
   );
 }
 
+function isDemoLocation(): boolean {
+  if (typeof window === 'undefined') {
+    return false;
+  }
+  const normalizedPath = window.location.pathname.replace(/\/+$/, '');
+  if (normalizedPath === '/demo') {
+    return true;
+  }
+  const params = new URLSearchParams(window.location.search);
+  return params.get('demo') === '1' || params.get('demo') === 'true';
+}
+
 export default function App() {
   const { user, session, isLoading, signOut } = useAuth();
   const { bindUserId } = useTheme();
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
+  const [isDemoMode, setIsDemoMode] = useState<boolean>(() => isDemoLocation());
   const [activeJoinCode, setActiveJoinCode] = useState<string | null>(() => {
     if (typeof window === 'undefined') {
       return null;
@@ -552,6 +646,7 @@ export default function App() {
 
   useEffect(() => {
     const handlePopState = () => {
+      setIsDemoMode(isDemoLocation());
       const code = extractJoinCodeFromLocation(
         window.location.pathname,
         window.location.search,
@@ -576,6 +671,20 @@ export default function App() {
       }
     }
   }, [user, session, activeJoinCode]);
+
+  const handleOpenDemo = useCallback(() => {
+    setIsDemoMode(true);
+    if (typeof window !== 'undefined' && !isDemoLocation()) {
+      window.history.pushState({}, document.title, '/demo');
+    }
+  }, []);
+
+  const handleExitDemo = useCallback(() => {
+    setIsDemoMode(false);
+    if (typeof window !== 'undefined' && isDemoLocation()) {
+      window.history.replaceState({}, document.title, '/');
+    }
+  }, []);
 
   const handleSignOut = async () => {
     setIsSigningOut(true);
@@ -623,6 +732,15 @@ export default function App() {
     setRequestedTripId(null);
   }, []);
 
+  if (isDemoMode) {
+    return (
+      <DemoWorkspaceView
+        onExitDemo={handleExitDemo}
+        isAuthenticated={Boolean(session && user)}
+      />
+    );
+  }
+
   if (isLoading) {
     return (
       <div className="min-h-screen bg-canvas text-ink flex items-center justify-center p-6 antialiased font-sans">
@@ -652,6 +770,7 @@ export default function App() {
         pendingJoinCode={activeJoinCode}
         pendingJoinPreview={authRequestForJoin.preview}
         onCancelPendingJoin={() => setAuthRequestForJoin(null)}
+        onOpenDemo={handleOpenDemo}
       />
     );
   }
@@ -670,7 +789,7 @@ export default function App() {
   }
 
   if (!session || !user) {
-    return <AuthView />;
+    return <AuthView onOpenDemo={handleOpenDemo} />;
   }
 
   return (
@@ -683,6 +802,7 @@ export default function App() {
       onDismissSignOutError={() => setSignOutError(null)}
       requestedTripId={requestedTripId}
       onConsumeRequestedTrip={handleConsumeRequestedTrip}
+      onOpenDemo={handleOpenDemo}
     />
   );
 }

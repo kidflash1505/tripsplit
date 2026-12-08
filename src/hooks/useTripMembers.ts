@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   acceptTripInvitation,
   inviteTripMember,
+  leaveTripMembership,
   reinstateTripMember,
   removeTripMember,
   updateTripMemberAttendance,
@@ -33,6 +34,7 @@ export interface UseTripMembersResult {
   updateMemberAttendance: (memberId: string, input: UpdateMemberAttendanceInput) => Promise<void>;
   removeMember: (member: TripMember) => Promise<void>;
   reinstateMember: (member: TripMember, options?: ReinstateMemberOptions) => Promise<void>;
+  leaveCurrentTrip: (leaveDate?: string | null) => Promise<void>;
 }
 
 export function useTripMembers({
@@ -167,6 +169,20 @@ export function useTripMembers({
     [activeTrip, stops, refreshTrips, runMutation],
   );
 
+  const leaveCurrentTrip = useCallback(
+    async (leaveDate?: string | null): Promise<void> => {
+      if (!activeTrip) {
+        throw new Error('Select a trip first.');
+      }
+
+      await runMutation({}, async () => {
+        await leaveTripMembership(activeTrip.id, leaveDate);
+        await refreshTrips({ silent: true });
+      });
+    },
+    [activeTrip, refreshTrips, runMutation],
+  );
+
   return {
     isMutating,
     busyMemberId,
@@ -177,5 +193,6 @@ export function useTripMembers({
     updateMemberAttendance,
     removeMember,
     reinstateMember,
+    leaveCurrentTrip,
   };
 }

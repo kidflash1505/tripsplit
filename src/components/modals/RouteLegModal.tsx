@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
+  Bike,
   Bus,
   Car,
   Footprints,
@@ -48,6 +49,7 @@ const MODE_ICONS: Record<TransportMode, React.ReactNode> = {
   train: <Train className="w-4 h-4" />,
   car: <Car className="w-4 h-4" />,
   bus: <Bus className="w-4 h-4" />,
+  bike: <Bike className="w-4 h-4" />,
   ferry: <Ship className="w-4 h-4" />,
   walking: <Footprints className="w-4 h-4" />,
 };

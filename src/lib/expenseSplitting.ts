@@ -11,9 +11,9 @@ export const EXPENSE_CATEGORIES: readonly ExpenseCategory[] = [
 ];
 
 export const EXPENSE_CATEGORY_LABELS: Record<ExpenseCategory, string> = {
-  lodging: 'Lodging',
+  lodging: 'Stay',
   transport: 'Transport',
-  food: 'Food & Dining',
+  food: 'Food',
   activities: 'Activities',
   shopping: 'Shopping',
   other: 'Other',

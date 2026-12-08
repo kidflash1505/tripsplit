@@ -13,6 +13,7 @@ import {
   Plus,
   Receipt,
   Scale,
+  Sparkles,
   UserCog,
   X,
 } from 'lucide-react';
@@ -31,6 +32,7 @@ export interface MobileNavProps {
   onSelectTrip: (tripId: string) => void;
   onOpenCreateTrip: () => void;
   onOpenJoinTrip?: () => void;
+  onOpenDemo?: () => void;
   userDisplayName: string;
   userEmail: string;
   userAvatarUrl?: string | null;
@@ -48,6 +50,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
   onSelectTrip,
   onOpenCreateTrip,
   onOpenJoinTrip,
+  onOpenDemo,
   userDisplayName,
   userEmail,
   userAvatarUrl,
@@ -254,6 +257,22 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                   </p>
                 </div>
               </div>
+
+              {onOpenDemo && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setDrawerOpen(false);
+                    onOpenDemo();
+                  }}
+                  leftIcon={<Sparkles className="w-3.5 h-3.5 text-accent" />}
+                  className="w-full justify-start bg-surface border border-border-main"
+                >
+                  Interactive Rajasthan Demo
+                </Button>
+              )}
 
               <div className="flex items-center gap-2">
                 {onOpenEditProfile && (

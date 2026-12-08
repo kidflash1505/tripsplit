@@ -2,21 +2,23 @@ import { parseStrictMinorUnits } from './currency.ts';
 import type { TransportMode, TripLeg, TripMember, TripStop } from '../types/trip.ts';
 
 export const TRANSPORT_MODES: readonly TransportMode[] = [
-  'train',
-  'flight',
   'car',
   'bus',
-  'ferry',
+  'train',
+  'flight',
+  'bike',
   'walking',
+  'ferry',
 ];
 
 export const TRANSPORT_MODE_LABELS: Record<TransportMode, string> = {
   flight: 'Flight',
-  train: 'Train / Rail',
-  car: 'Car / Rental',
-  bus: 'Bus / Coach',
+  train: 'Train',
+  car: 'Car / Cab',
+  bus: 'Bus',
+  bike: 'Bike / Two-Wheeler',
+  walking: 'Walking',
   ferry: 'Ferry / Boat',
-  walking: 'Walking / Hike',
 };
 
 export function isValidTransportMode(value: string): value is TransportMode {

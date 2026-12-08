@@ -2,11 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { fetchCurrentUserProfile, updateCurrentUserProfile } from '../services/profileService';
-import { createTrip, fetchUserTripsWithMembers, updateTrip } from '../services/tripsService';
+import {
+  createTrip,
+  fetchUserTripsWithMembers,
+  updateTrip,
+  updateTripStatus,
+} from '../services/tripsService';
 import type {
   CreateTripInput,
   Profile,
   Trip,
+  TripStatus,
   UpdateProfileInput,
   UpdateTripInput,
 } from '../types/trip';
@@ -80,6 +86,7 @@ export interface UseTripsWorkspaceResult {
   retryAll: () => Promise<void>;
   createNewTrip: (input: CreateTripInput) => Promise<Trip | null>;
   editTrip: (tripId: string, input: UpdateTripInput) => Promise<Trip | null>;
+  setTripStatus: (tripId: string, status: TripStatus) => Promise<Trip | null>;
   updateProfile: (input: UpdateProfileInput) => Promise<Profile>;
 }
 
@@ -280,6 +287,16 @@ export function useTripsWorkspace(user: User): UseTripsWorkspaceResult {
     [refreshTrips, clearRealtimeDebounce],
   );
 
+  const setTripStatus = useCallback(
+    async (tripId: string, status: TripStatus): Promise<Trip | null> => {
+      await updateTripStatus(tripId, status);
+      clearRealtimeDebounce();
+      const updatedTrips = await refreshTrips({ selectTripId: tripId, silent: true });
+      return updatedTrips.find((trip) => trip.id === tripId) ?? null;
+    },
+    [refreshTrips, clearRealtimeDebounce],
+  );
+
   const updateProfile = useCallback(
     async (input: UpdateProfileInput): Promise<Profile> => {
       const updatedProfile = await updateCurrentUserProfile(userId, input);
@@ -312,6 +329,7 @@ export function useTripsWorkspace(user: User): UseTripsWorkspaceResult {
     retryAll,
     createNewTrip,
     editTrip,
+    setTripStatus,
     updateProfile,
   };
 }

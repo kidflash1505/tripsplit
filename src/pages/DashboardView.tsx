@@ -180,7 +180,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-white/85">
                 <span className="inline-flex items-center gap-1 min-w-0 truncate">
                   <MapPin className="w-3.5 h-3.5 text-[#F4A261] shrink-0" />
-                  <span className="truncate">{activeTrip.destination}</span>
+                  <span className="truncate">
+                    {activeTrip.origin.trim()
+                      ? `${activeTrip.origin.trim()} → ${activeTrip.destination}`
+                      : activeTrip.destination}
+                  </span>
                 </span>
                 <span className="inline-flex items-center gap-1 font-mono tabular-nums text-[11px]">
                   <Calendar className="w-3.5 h-3.5 text-white/75 shrink-0" />

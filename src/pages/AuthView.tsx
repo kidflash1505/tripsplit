@@ -16,6 +16,7 @@ import {
   RefreshCw,
   Scale,
   ShieldCheck,
+  Sparkles,
   User as UserIcon,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -33,6 +34,7 @@ export interface AuthViewProps {
   pendingJoinCode?: string | null;
   pendingJoinPreview?: TripInvitePreview | null;
   onCancelPendingJoin?: () => void;
+  onOpenDemo?: () => void;
 }
 
 interface PasswordFieldProps {
@@ -102,6 +104,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
   pendingJoinCode = null,
   pendingJoinPreview = null,
   onCancelPendingJoin,
+  onOpenDemo,
 }) => {
   const {
     isConfigured,
@@ -329,9 +332,23 @@ export const AuthView: React.FC<AuthViewProps> = ({
             </div>
           </div>
 
-          <div className="relative z-10 mt-8 pt-5 border-t border-white/15 flex items-center gap-2 text-xs text-white/80">
-            <ShieldCheck className="w-4 h-4 text-[#F4A261] shrink-0" />
-            <span>Protected by Supabase authentication and Row-Level Security.</span>
+          <div className="relative z-10 mt-8 pt-5 border-t border-white/15 space-y-3.5">
+            {onOpenDemo && (
+              <Button
+                type="button"
+                variant="accent"
+                size="md"
+                onClick={onOpenDemo}
+                leftIcon={<Sparkles className="w-4 h-4" />}
+                className="w-full"
+              >
+                Try Interactive Rajasthan Demo
+              </Button>
+            )}
+            <div className="flex items-center gap-2 text-xs text-white/80">
+              <ShieldCheck className="w-4 h-4 text-[#F4A261] shrink-0" />
+              <span>Protected by Supabase authentication and Row-Level Security.</span>
+            </div>
           </div>
         </div>
 

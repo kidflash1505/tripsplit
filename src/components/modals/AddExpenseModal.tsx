@@ -82,6 +82,8 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
   const [selectedParticipantIds, setSelectedParticipantIds] = useState<string[]>([]);
   const [exactShareInputs, setExactShareInputs] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState('');
+  const [isAdvance, setIsAdvance] = useState(false);
+  const [adminAttendanceOverride, setAdminAttendanceOverride] = useState(false);
   const [attendanceNotice, setAttendanceNotice] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -107,10 +109,18 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
     setIsSubmitting(false);
   }, [trip.id]);
 
+  const userIsAdminOrOwner =
+    trip.currentUserMembershipStatus === 'active' &&
+    (trip.currentUserRole === 'owner' || trip.currentUserRole === 'admin');
+
   const editRestriction = useMemo(
     () =>
       editingExpense
-        ? getExpenseEditRestriction(editingExpense, trip.members, orderedStops)
+        ? getExpenseEditRestriction(editingExpense, trip.members, orderedStops, {
+            allowActiveAdminOverride:
+              userIsAdminOrOwner &&
+              (adminAttendanceOverride || Boolean(editingExpense.adminAttendanceOverride)),
+          })
         : {
             canEdit: true,
             reason: null,
@@ -119,7 +129,7 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
             requiresStopParticipants: [],
             ineligibleParticipants: [],
           },
-    [editingExpense, trip.members, orderedStops],
+    [editingExpense, trip.members, orderedStops, userIsAdminOrOwner, adminAttendanceOverride],
   );
 
   const originalShareByMemberId = useMemo(() => {
@@ -166,6 +176,8 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
         setSelectedParticipantIds(editingExpense.participants.map((p) => p.memberId));
         setExactShareInputs(initialShares);
         setNotes(editingExpense.notes);
+        setIsAdvance(Boolean(editingExpense.isAdvance));
+        setAdminAttendanceOverride(Boolean(editingExpense.adminAttendanceOverride));
       } else {
         const defaultDate = getDefaultExpenseDateForTrip(trip.startDate, trip.endDate);
         const initialEligibility = evaluateTripMembersExpenseEligibility(
@@ -190,6 +202,8 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
         setSelectedParticipantIds(initialEligibility.eligibleMembers.map((m) => m.id));
         setExactShareInputs({});
         setNotes('');
+        setIsAdvance(false);
+        setAdminAttendanceOverride(false);
       }
       setAttendanceNotice(null);
       setError(null);
@@ -215,10 +229,25 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
     [trip.members, expenseDate, stopId, orderedStops],
   );
 
-  const eligibleMemberIdSet = useMemo(
-    () => new Set(eligibilitySummary.eligibleMembers.map((m) => m.id)),
-    [eligibilitySummary.eligibleMembers],
+  const overridableActiveMembers = useMemo(
+    () =>
+      eligibilitySummary.evaluations.filter(
+        (item) => item.member.membershipStatus === 'active' && item.status !== 'eligible',
+      ),
+    [eligibilitySummary.evaluations],
   );
+
+  const effectiveAdminOverride = userIsAdminOrOwner && adminAttendanceOverride;
+
+  const eligibleMemberIdSet = useMemo(() => {
+    const ids = new Set(eligibilitySummary.eligibleMembers.map((m) => m.id));
+    if (effectiveAdminOverride) {
+      for (const item of overridableActiveMembers) {
+        ids.add(item.member.id);
+      }
+    }
+    return ids;
+  }, [eligibilitySummary.eligibleMembers, effectiveAdminOverride, overridableActiveMembers]);
 
   const evaluationByMemberId = useMemo(() => {
     const map = new Map<string, ExpenseMemberEligibility>();
@@ -296,7 +325,11 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
     orderedStops,
   ]);
 
-  const describeScheduleChangeWithoutDropping = (nextDate: string, nextStopId: string) => {
+  const describeScheduleChangeWithoutDropping = (
+    nextDate: string,
+    nextStopId: string,
+    overrideActive = effectiveAdminOverride,
+  ) => {
     const nextSummary = evaluateTripMembersExpenseEligibility(
       trip.members,
       nextDate,
@@ -304,6 +337,13 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
       orderedStops,
     );
     const nextEligibleSet = new Set(nextSummary.eligibleMembers.map((m) => m.id));
+    if (overrideActive) {
+      for (const item of nextSummary.evaluations) {
+        if (item.member.membershipStatus === 'active') {
+          nextEligibleSet.add(item.member.id);
+        }
+      }
+    }
     const affectedNames: string[] = [];
 
     for (const memberId of selectedParticipantIds) {
@@ -319,6 +359,20 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
       );
     } else {
       setAttendanceNotice(null);
+    }
+  };
+
+  const handleToggleAdminOverride = (checked: boolean) => {
+    setAdminAttendanceOverride(checked);
+    setError(null);
+    if (!checked) {
+      const overridableIds = new Set(overridableActiveMembers.map((item) => item.member.id));
+      setSelectedParticipantIds((prev) =>
+        prev.filter((id) => !overridableIds.has(id) || originalParticipantByMemberId.has(id)),
+      );
+      describeScheduleChangeWithoutDropping(expenseDate, stopId, false);
+    } else {
+      describeScheduleChangeWithoutDropping(expenseDate, stopId, true);
     }
   };
 
@@ -646,6 +700,8 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
           stopId: stopId || null,
           notes: notes.trim(),
           receiptUrl: editingExpense.receiptUrl ?? null,
+          isAdvance,
+          adminAttendanceOverride: effectiveAdminOverride,
           expectedUpdatedAt: editingExpense.updatedAt,
         };
         await onUpdateExpense(editingExpense.id, updatePayload);
@@ -661,6 +717,8 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
           stopId: stopId || null,
           notes: notes.trim(),
           receiptUrl: null,
+          isAdvance,
+          adminAttendanceOverride: effectiveAdminOverride,
         };
         await onCreateExpense(createPayload);
       }
@@ -835,6 +893,23 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
           options={stopOptions}
           helperText="Link to a stop if members join or leave during overlapping transition dates."
         />
+
+        <label className="flex items-start gap-2.5 p-3 rounded-xl bg-subtle/60 border border-border-main cursor-pointer">
+          <input
+            type="checkbox"
+            checked={isAdvance}
+            disabled={isFormLocked}
+            onChange={(e) => setIsAdvance(e.target.checked)}
+            className="mt-0.5 w-4 h-4 rounded border-border-main accent-[var(--brand-primary)] shrink-0"
+          />
+          <span className="text-xs leading-relaxed">
+            <strong className="text-ink block">Fixed / Advance Expense</strong>
+            <span className="text-ink-secondary">
+              Tag upfront deposits, hotel holds, or pre-booked vehicle reservations for clear
+              reconciliation.
+            </span>
+          </span>
+        </label>
 
         {eligibilitySummary.requiresStopMembers.length > 0 && (
           <div className="p-3.5 rounded-2xl bg-warning-bg border border-warning-border space-y-1.5 text-xs text-warning">
@@ -1142,35 +1217,161 @@ export const AddExpenseModal: React.FC<AddExpenseModalProps> = ({
             </div>
           )}
 
-          {/* Unselected Boundary & Ineligible Members Explanation */}
-          {(eligibilitySummary.ineligibleMembers.length > 0 ||
-            eligibilitySummary.requiresStopMembers.length > 0) && (
-            <div className="pt-2 border-t border-border-main space-y-1.5">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
-                Unavailable for This Date / Stop
-              </p>
-              <div className="space-y-1">
-                {eligibilitySummary.requiresStopMembers.map((item) => (
-                  <div
-                    key={item.member.id}
-                    className="text-[11px] text-warning bg-warning-bg border border-warning-border rounded-lg px-2.5 py-1.5"
-                  >
-                    <strong className="text-warning">{item.member.displayName}:</strong>{' '}
-                    {item.reason}
-                  </div>
-                ))}
-                {eligibilitySummary.ineligibleMembers.map((item) => (
-                  <div
-                    key={item.member.id}
-                    className="text-[11px] text-ink-muted bg-surface/80 border border-border-soft rounded-lg px-2.5 py-1.5"
-                  >
-                    <strong className="text-ink-secondary">{item.member.displayName}:</strong>{' '}
-                    {item.reason}
-                  </div>
-                ))}
-              </div>
+          {/* Admin Attendance Override Panel (Owner / Admin Only) */}
+          {userIsAdminOrOwner && overridableActiveMembers.length > 0 && (
+            <div className="pt-2 border-t border-border-main space-y-2.5">
+              <label className="flex items-start gap-2.5 p-3 rounded-xl bg-surface border border-border-main cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={adminAttendanceOverride}
+                  disabled={isFormLocked}
+                  onChange={(e) => handleToggleAdminOverride(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 rounded border-border-main accent-[var(--brand-primary)] shrink-0"
+                />
+                <span className="text-xs leading-relaxed">
+                  <strong className="text-ink block">
+                    Admin Override: Include Active Members Outside Attendance Window
+                  </strong>
+                  <span className="text-ink-secondary">
+                    Explicitly override date/stop attendance exclusion for active trip members (never
+                    applies to removed or pending-invite accounts).
+                  </span>
+                </span>
+              </label>
+
+              {effectiveAdminOverride && (
+                <div className="space-y-2">
+                  {overridableActiveMembers.map((item) => {
+                    const member = item.member;
+                    const isChecked = selectedParticipantIds.includes(member.id);
+                    const equalShareMinor = equalPreview?.shareByMemberId.get(member.id);
+                    const shareError = exactEval.shareErrorsByMemberId[member.id];
+
+                    return (
+                      <div
+                        key={`override-${member.id}`}
+                        className={`rounded-xl border p-2.5 sm:p-3 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                          isChecked
+                            ? 'bg-warning-bg/70 border-warning-border shadow-2xs'
+                            : 'bg-surface border-border-main'
+                        }`}
+                      >
+                        <label className="flex items-start gap-2.5 cursor-pointer min-w-0 flex-1">
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            disabled={isFormLocked}
+                            onChange={() => handleToggleParticipant(member.id)}
+                            className="mt-0.5 w-4 h-4 rounded border-border-main accent-[var(--brand-primary)] shrink-0"
+                          />
+                          <Avatar name={member.displayName} avatarUrl={member.avatarUrl} size="xs" />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-xs font-bold text-ink truncate">
+                                {member.displayName}
+                                {member.userId === currentUserId ? ' (You)' : ''}
+                              </span>
+                              <Badge variant="orange" size="sm">
+                                Outside Window
+                              </Badge>
+                            </div>
+                            <p className="text-[11px] text-ink-secondary mt-0.5">{item.reason}</p>
+                          </div>
+                        </label>
+
+                        <div className="sm:w-40 shrink-0 flex items-center justify-end">
+                          {splitType === 'equal' ? (
+                            <span
+                              className={`font-mono text-xs font-bold tabular-nums ${
+                                isChecked ? 'text-ink' : 'text-ink-muted'
+                              }`}
+                            >
+                              {isChecked
+                                ? equalShareMinor !== undefined
+                                  ? formatMinorUnits(equalShareMinor, trip.currency)
+                                  : '—'
+                                : 'Excluded'}
+                            </span>
+                          ) : isChecked ? (
+                            <div className="w-full">
+                              <input
+                                type="text"
+                                aria-label={`Exact share for ${member.displayName}`}
+                                inputMode={currencyDigits === 0 ? 'numeric' : 'decimal'}
+                                placeholder={
+                                  currencyDigits === 0 ? '0' : `0.${'0'.repeat(currencyDigits)}`
+                                }
+                                value={exactShareInputs[member.id] ?? ''}
+                                onChange={(e) =>
+                                  setExactShareInputs((prev) => ({
+                                    ...prev,
+                                    [member.id]: e.target.value,
+                                  }))
+                                }
+                                disabled={isFormLocked}
+                                className={`w-full rounded-lg bg-surface border px-2.5 py-1.5 text-right font-mono text-xs font-semibold text-ink tabular-nums focus:outline-none focus:ring-2 ${
+                                  shareError
+                                    ? 'border-negative focus:ring-negative/25'
+                                    : 'border-border-main focus:border-brand focus:ring-brand/25'
+                                }`}
+                              />
+                              {shareError && (
+                                <p className="text-[11px] text-negative mt-1 text-right">
+                                  {shareError}
+                                </p>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="font-mono text-xs text-ink-muted">Excluded</span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
+
+          {/* Unselected Boundary & Ineligible Members Explanation */}
+          {(() => {
+            const visibleRequiresStop = eligibilitySummary.requiresStopMembers.filter(
+              (item) => !(effectiveAdminOverride && item.member.membershipStatus === 'active'),
+            );
+            const visibleIneligible = eligibilitySummary.ineligibleMembers.filter(
+              (item) => !(effectiveAdminOverride && item.member.membershipStatus === 'active'),
+            );
+            if (visibleRequiresStop.length === 0 && visibleIneligible.length === 0) {
+              return null;
+            }
+            return (
+              <div className="pt-2 border-t border-border-main space-y-1.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+                  Unavailable for This Date / Stop
+                </p>
+                <div className="space-y-1">
+                  {visibleRequiresStop.map((item) => (
+                    <div
+                      key={item.member.id}
+                      className="text-[11px] text-warning bg-warning-bg border border-warning-border rounded-lg px-2.5 py-1.5"
+                    >
+                      <strong className="text-warning">{item.member.displayName}:</strong>{' '}
+                      {item.reason}
+                    </div>
+                  ))}
+                  {visibleIneligible.map((item) => (
+                    <div
+                      key={item.member.id}
+                      className="text-[11px] text-ink-muted bg-surface/80 border border-border-soft rounded-lg px-2.5 py-1.5"
+                    >
+                      <strong className="text-ink-secondary">{item.member.displayName}:</strong>{' '}
+                      {item.reason}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
         </div>
 
         <div>

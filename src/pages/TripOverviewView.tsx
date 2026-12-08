@@ -30,6 +30,7 @@ import { DestinationImage } from '../components/ui/DestinationImage';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ErrorState } from '../components/ui/ErrorState';
 import { LoadingState } from '../components/ui/LoadingState';
+import { Input } from '../components/ui/Input';
 import { formatMinorUnits } from '../lib/currency';
 import {
   buildReinstatementAttendanceOptions,
@@ -40,7 +41,7 @@ import {
   canRemoveMember,
   getAllowedInviteRoles,
 } from '../lib/memberRules';
-import { sortTripStops } from '../lib/routeFormatting';
+import { isValidIsoDate, sortTripStops } from '../lib/routeFormatting';
 import type {
   InviteTripMemberInput,
   NavigationPage,
@@ -79,6 +80,7 @@ export interface TripOverviewViewProps {
     member: TripMember,
     options?: ReinstateMemberOptions,
   ) => Promise<void>;
+  onLeaveTrip?: (leaveDate?: string | null) => Promise<void>;
 }
 
 function getTripDayCount(startDate: string, endDate: string): number {
@@ -112,6 +114,7 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
   onUpdateMemberAttendance,
   onRemoveMember,
   onReinstateMember,
+  onLeaveTrip,
 }) => {
   const [selectedMemberTab, setSelectedMemberTab] = useState<
     'all' | 'active' | 'invited' | 'removed' | 'partial'
@@ -125,6 +128,10 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
     'clear_stops',
   );
   const [reinstateModalError, setReinstateModalError] = useState<string | null>(null);
+  const [isLeaveModalOpen, setIsLeaveModalOpen] = useState(false);
+  const [leaveDateInput, setLeaveDateInput] = useState('');
+  const [leaveModalError, setLeaveModalError] = useState<string | null>(null);
+  const [isLeavingTrip, setIsLeavingTrip] = useState(false);
   const [memberSuccess, setMemberSuccess] = useState<string | null>(null);
   const [memberError, setMemberError] = useState<string | null>(null);
 
@@ -137,6 +144,10 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
     setReinstateTarget(null);
     setReinstateRepairMode('clear_stops');
     setReinstateModalError(null);
+    setIsLeaveModalOpen(false);
+    setLeaveDateInput('');
+    setLeaveModalError(null);
+    setIsLeavingTrip(false);
     setMemberSuccess(null);
     setMemberError(null);
   }, [trip?.id]);
@@ -299,6 +310,31 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
     }
   };
 
+  const handleConfirmLeaveTrip = async () => {
+    if (!onLeaveTrip) return;
+    setLeaveModalError(null);
+    setMemberError(null);
+    setMemberSuccess(null);
+
+    const trimmedLeave = leaveDateInput.trim();
+    if (trimmedLeave && !isValidIsoDate(trimmedLeave)) {
+      setLeaveModalError('Leave date must be a valid YYYY-MM-DD calendar date.');
+      return;
+    }
+
+    setIsLeavingTrip(true);
+    try {
+      await onLeaveTrip(trimmedLeave || null);
+      setIsLeaveModalOpen(false);
+    } catch (err) {
+      setLeaveModalError(
+        err instanceof Error ? err.message : 'Unable to leave this trip right now.',
+      );
+    } finally {
+      setIsLeavingTrip(false);
+    }
+  };
+
   return (
     <div className="space-y-6 pb-16 lg:pb-8">
       {/* Full-Bleed Photographic Destination Hero Banner */}
@@ -353,7 +389,11 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
               </h2>
               <p className="text-xs sm:text-sm text-white/90 mt-1 flex items-center gap-1.5">
                 <MapPin className="w-4 h-4 text-[#F4A261] shrink-0" />
-                <span>{trip.destination}</span>
+                <span>
+                  {trip.origin.trim()
+                    ? `${trip.origin.trim()} → ${trip.destination}`
+                    : trip.destination}
+                </span>
               </p>
               {trip.description && (
                 <p className="text-xs sm:text-sm text-white/80 mt-2 leading-relaxed max-w-2xl">
@@ -384,6 +424,33 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
                 onClick={() => onNavigate('route-planner')}
               >
                 Route Planner ({orderedStops.length})
+              </Button>
+            )}
+            {userCanEditTrip && (
+              <Button
+                type="button"
+                variant="hero"
+                size="sm"
+                leftIcon={<CheckCircle2 className="w-4 h-4" />}
+                onClick={() => onNavigate('analytics-settlement')}
+              >
+                Settle &amp; Close
+              </Button>
+            )}
+            {actorStatus === 'active' && actorRole !== 'owner' && onLeaveTrip && (
+              <Button
+                type="button"
+                variant="hero"
+                size="sm"
+                disabled={isMemberMutating || isLeavingTrip}
+                leftIcon={<UserMinus className="w-4 h-4" />}
+                onClick={() => {
+                  setLeaveDateInput('');
+                  setLeaveModalError(null);
+                  setIsLeaveModalOpen(true);
+                }}
+              >
+                Leave Trip
               </Button>
             )}
             {userCanInvite && (
@@ -938,7 +1005,7 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
               >
                 <span className="flex items-center gap-2.5">
                   <Wallet className="w-4 h-4 text-positive" />
-                  <span>Live Balances &amp; Settlements (Upcoming)</span>
+                  <span>Live Balances &amp; Settlements</span>
                 </span>
                 <ArrowRight className="w-3.5 h-3.5 text-brand" />
               </button>
@@ -1086,6 +1153,38 @@ export const TripOverviewView: React.FC<TripOverviewViewProps> = ({
         confirmVariant="primary"
         isConfirming={Boolean(reinstateTarget && busyMemberId === reinstateTarget.id)}
         error={reinstateModalError}
+      />
+
+      <ConfirmActionModal
+        isOpen={isLeaveModalOpen}
+        onClose={() => {
+          if (isLeavingTrip) return;
+          setIsLeaveModalOpen(false);
+          setLeaveModalError(null);
+        }}
+        onConfirm={handleConfirmLeaveTrip}
+        title={`Leave "${trip.title}"?`}
+        description="You will be removed from active access and excluded from future trip expenses."
+        details={
+          <div className="space-y-3 text-xs">
+            <p className="text-ink-secondary leading-relaxed">
+              Your past payments and historical expense shares remain intact so group balances and
+              settlements stay mathematically accurate.
+            </p>
+            <Input
+              label="Leave Date (Optional)"
+              type="date"
+              value={leaveDateInput}
+              onChange={(e) => setLeaveDateInput(e.target.value)}
+              disabled={isLeavingTrip}
+              helperText={`Optional departure date (${trip.startDate} to ${trip.endDate}). Leave blank to record today's date.`}
+            />
+          </div>
+        }
+        confirmLabel="Leave Trip"
+        confirmVariant="danger"
+        isConfirming={isLeavingTrip}
+        error={leaveModalError}
       />
     </div>
   );

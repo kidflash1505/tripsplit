@@ -19,7 +19,7 @@ export interface UpdateProfileInput {
   avatarUrl: string | null;
 }
 
-export type TransportMode = 'flight' | 'train' | 'car' | 'bus' | 'ferry' | 'walking';
+export type TransportMode = 'flight' | 'train' | 'car' | 'bus' | 'bike' | 'ferry' | 'walking';
 
 export interface TripStop {
   id: string;
@@ -101,6 +101,8 @@ export interface Expense {
   paidByMemberId: string;
   expenseDate: string;
   splitType: SplitType;
+  isAdvance?: boolean;
+  adminAttendanceOverride?: boolean;
   notes: string;
   receiptUrl: string | null;
   createdBy: string | null;
@@ -123,25 +125,47 @@ export interface CreateExpenseInput {
   stopId: string | null;
   notes: string;
   receiptUrl?: string | null;
+  isAdvance?: boolean;
+  adminAttendanceOverride?: boolean;
 }
 
 export interface UpdateExpenseInput extends CreateExpenseInput {
   expectedUpdatedAt?: string | null;
 }
 
-export interface SettlementTransaction {
+export type SettlementStatus = 'pending' | 'settled' | 'cancelled';
+
+export interface SettlementRecord {
   id: string;
+  tripId: string;
   fromMemberId: string;
   toMemberId: string;
-  amount: number;
-  status: 'suggested' | 'settled';
+  amountMinor: number;
   currency: string;
+  status: SettlementStatus;
+  paymentMethod: string;
+  paymentReference: string;
+  settledAt: string | null;
+  recordedBy: string | null;
+  reversesSettlementId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateSettlementInput {
+  fromMemberId: string;
+  toMemberId: string;
+  amountMinor: number;
+  status?: 'pending' | 'settled';
+  paymentMethod?: string;
+  paymentReference?: string;
 }
 
 export interface Trip {
   id: string;
   ownerId: string;
   title: string;
+  origin: string;
   destination: string;
   description: string;
   coverImageUrl: string | null;
@@ -160,6 +184,7 @@ export interface Trip {
 
 export interface CreateTripInput {
   title: string;
+  origin?: string;
   destination: string;
   description: string;
   emoji: string;
@@ -172,6 +197,7 @@ export interface CreateTripInput {
 
 export interface UpdateTripInput {
   title: string;
+  origin?: string;
   destination: string;
   description: string;
   emoji: string;

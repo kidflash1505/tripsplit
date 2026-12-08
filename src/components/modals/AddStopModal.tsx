@@ -27,6 +27,7 @@ export interface AddStopModalProps {
   stops: TripStop[];
   legs: TripLeg[];
   editingStop: TripStop | null;
+  initialPosition?: number | null;
   onCreateStop: (input: CreateTripStopInput) => Promise<void>;
   onUpdateStop: (stopId: string, input: UpdateTripStopInput) => Promise<void>;
 }
@@ -38,6 +39,7 @@ export const AddStopModal: React.FC<AddStopModalProps> = ({
   stops,
   legs,
   editingStop,
+  initialPosition = null,
   onCreateStop,
   onUpdateStop,
 }) => {
@@ -69,19 +71,27 @@ export const AddStopModal: React.FC<AddStopModalProps> = ({
         setSequencePosition(currentPos);
         setNotes(editingStop.notes);
       } else {
-        const lastStop = orderedStops[orderedStops.length - 1];
-        const suggestedDate = lastStop?.departureDate || trip.startDate;
+        const targetPos =
+          typeof initialPosition === 'number' &&
+          Number.isInteger(initialPosition) &&
+          initialPosition >= 1 &&
+          initialPosition <= orderedStops.length + 1
+            ? initialPosition
+            : orderedStops.length + 1;
+        const anchorStop =
+          targetPos > 1 ? orderedStops[targetPos - 2] : orderedStops[0];
+        const suggestedDate = anchorStop?.departureDate || trip.startDate;
         setName('');
         setLocation('');
         setArrivalDate(suggestedDate);
         setDepartureDate(suggestedDate);
-        setSequencePosition(orderedStops.length + 1);
+        setSequencePosition(targetPos);
         setNotes('');
       }
       setError(null);
     }
     wasOpenRef.current = isOpen;
-  }, [isOpen, editingStop, editingIndex, orderedStops, trip.startDate]);
+  }, [isOpen, editingStop, editingIndex, initialPosition, orderedStops, trip.startDate]);
 
   useEffect(() => {
     if (!isOpen) return;

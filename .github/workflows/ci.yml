@@ -53,6 +53,7 @@ jobs:
           node --experimental-strip-types tests/expenseAttendance.test.ts
           node --experimental-strip-types tests/expenseSnapshot.test.ts
           node --experimental-strip-types tests/upgradeFeatures.test.ts
+          node --experimental-strip-types tests/competitionScenarios.test.ts
 
       - name: Verify build output and static safeguards
         run: |

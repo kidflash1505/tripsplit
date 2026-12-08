@@ -52,6 +52,7 @@ function makeTrip(overrides: Partial<Trip> & { id: string }): Trip {
   return {
     ownerId: 'user-owner',
     title: 'Sample Trip',
+    origin: 'New Delhi, India',
     destination: 'Goa, India',
     description: 'Coastal group retreat',
     coverImageUrl: null,

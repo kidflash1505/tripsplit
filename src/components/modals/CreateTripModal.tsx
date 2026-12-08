@@ -36,6 +36,7 @@ export const CreateTripModal: React.FC<CreateTripModalProps> = ({
   onUpdateTrip,
 }) => {
   const [title, setTitle] = useState('');
+  const [origin, setOrigin] = useState('');
   const [destination, setDestination] = useState('');
   const [emoji, setEmoji] = useState('✈️');
   const [startDate, setStartDate] = useState('');
@@ -55,6 +56,7 @@ export const CreateTripModal: React.FC<CreateTripModalProps> = ({
     if (isOpen && !wasOpenRef.current) {
       if (editingTrip) {
         setTitle(editingTrip.title);
+        setOrigin(editingTrip.origin);
         setDestination(editingTrip.destination);
         setEmoji(editingTrip.emoji || '✈️');
         setStartDate(editingTrip.startDate);
@@ -73,6 +75,7 @@ export const CreateTripModal: React.FC<CreateTripModalProps> = ({
         setCoverImageUrl(editingTrip.coverImageUrl ?? '');
       } else if (initialPreset) {
         setTitle(`${initialPreset.label} Getaway`);
+        setOrigin('');
         setDestination(`${initialPreset.label}, ${initialPreset.region}`);
         setEmoji(initialPreset.emoji);
         setStartDate('');
@@ -84,6 +87,7 @@ export const CreateTripModal: React.FC<CreateTripModalProps> = ({
         setCoverImageUrl(initialPreset.imageUrl);
       } else {
         setTitle('');
+        setOrigin('');
         setDestination('');
         setEmoji('✈️');
         setStartDate('');
@@ -151,6 +155,7 @@ export const CreateTripModal: React.FC<CreateTripModalProps> = ({
       if (editingTrip && onUpdateTrip) {
         await onUpdateTrip(editingTrip.id, {
           title: title.trim(),
+          origin: origin.trim(),
           destination: destination.trim(),
           emoji,
           startDate,
@@ -163,6 +168,7 @@ export const CreateTripModal: React.FC<CreateTripModalProps> = ({
       } else {
         await onCreateTrip({
           title: title.trim(),
+          origin: origin.trim(),
           destination: destination.trim(),
           emoji,
           startDate,
@@ -333,19 +339,27 @@ export const CreateTripModal: React.FC<CreateTripModalProps> = ({
           </div>
         </div>
 
+        <Input
+          label="Trip Title"
+          placeholder="e.g. Rajasthan Desert Odyssey"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          disabled={isSubmitting}
+          required
+        />
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Input
-            label="Trip Title"
-            placeholder="e.g. Goa Coastal Escapade"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            label="Origin / Starting City (Optional)"
+            placeholder="e.g. Delhi, India"
+            value={origin}
+            onChange={(e) => setOrigin(e.target.value)}
             disabled={isSubmitting}
-            required
           />
 
           <Input
             label="Destination / Region"
-            placeholder="e.g. Goa, India"
+            placeholder="e.g. Jaipur & Udaipur, India"
             value={destination}
             onChange={(e) => setDestination(e.target.value)}
             disabled={isSubmitting}

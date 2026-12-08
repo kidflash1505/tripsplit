@@ -1,5 +1,5 @@
 import React from 'react';
-import { KeyRound, LogOut, Palette, Plus, UserCog } from 'lucide-react';
+import { KeyRound, LogOut, Palette, Plus, Sparkles, UserCog } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { Badge } from '../ui/Badge';
 import type { NavigationPage, Trip } from '../../types/trip';
@@ -8,6 +8,7 @@ export interface HeaderProps {
   currentPage: NavigationPage;
   activeTrip: Trip | null;
   onNavigate?: (page: NavigationPage) => void;
+  onOpenDemo?: () => void;
   onOpenJoinTrip?: () => void;
   onOpenCreateTrip: () => void;
   onOpenEditProfile?: () => void;
@@ -30,6 +31,7 @@ export const Header: React.FC<HeaderProps> = ({
   currentPage,
   activeTrip,
   onNavigate,
+  onOpenDemo,
   onOpenJoinTrip,
   onOpenCreateTrip,
   onOpenEditProfile,
@@ -56,6 +58,18 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* Action CTAs */}
       <div className="flex items-center gap-2 shrink-0">
+        {onOpenDemo && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onOpenDemo}
+            leftIcon={<Sparkles className="w-3.5 h-3.5 text-accent" />}
+            title="Open isolated interactive Rajasthan competition demo"
+          >
+            Demo
+          </Button>
+        )}
         {onOpenJoinTrip && (
           <Button
             type="button"

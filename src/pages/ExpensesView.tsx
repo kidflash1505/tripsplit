@@ -906,6 +906,16 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                           >
                             {expense.splitType === 'equal' ? 'Equal Split' : 'Exact Split'}
                           </Badge>
+                          {expense.isAdvance && (
+                            <Badge variant="orange" size="sm">
+                              Advance
+                            </Badge>
+                          )}
+                          {expense.adminAttendanceOverride && (
+                            <Badge variant="red" size="sm">
+                              Admin Override
+                            </Badge>
+                          )}
                           {stopLabel && (
                             <Badge
                               variant="sky"

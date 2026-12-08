@@ -15,6 +15,7 @@ interface DbTripRow {
   id: string;
   owner_id: string;
   title: string;
+  origin?: string | null;
   destination: string;
   description: string;
   cover_image_url: string | null;
@@ -47,7 +48,16 @@ interface DbTripMemberRow {
 }
 
 const TRIP_SELECT_COLUMNS =
+  'id, owner_id, title, origin, destination, description, cover_image_url, emoji, start_date, end_date, currency, status, total_budget_minor, created_at, updated_at';
+
+const TRIP_LEGACY_SELECT_COLUMNS =
   'id, owner_id, title, destination, description, cover_image_url, emoji, start_date, end_date, currency, status, total_budget_minor, created_at, updated_at';
+
+function isMissingOriginColumnError(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false;
+  const msg = (error.message ?? '').toLowerCase();
+  return error.code === '42703' || error.code === 'PGRST204' || (msg.includes('origin') && msg.includes('column'));
+}
 
 const TRIP_MEMBER_SELECT_COLUMNS =
   'id, trip_id, user_id, invited_email, display_name, avatar_url, role, membership_status, join_date, leave_date, join_stop_id, leave_stop_id, joined_at, created_at, updated_at';
@@ -144,10 +154,19 @@ export async function fetchUserTripsWithMembers(
 ): Promise<Trip[]> {
   const supabase = getSupabaseClient();
 
-  const { data: tripsData, error: tripsError } = await supabase
+  let { data: tripsData, error: tripsError } = await supabase
     .from('trips')
     .select(TRIP_SELECT_COLUMNS)
     .order('created_at', { ascending: false });
+
+  if (tripsError && isMissingOriginColumnError(tripsError)) {
+    const legacyRes = await supabase
+      .from('trips')
+      .select(TRIP_LEGACY_SELECT_COLUMNS)
+      .order('created_at', { ascending: false });
+    tripsData = legacyRes.data as typeof tripsData;
+    tripsError = legacyRes.error;
+  }
 
   if (tripsError) {
     throw new Error(tripsError.message || 'Unable to load your trips.');
@@ -203,6 +222,7 @@ export async function fetchUserTripsWithMembers(
       id: tripRow.id,
       ownerId: tripRow.owner_id,
       title: tripRow.title,
+      origin: tripRow.origin ?? '',
       destination: tripRow.destination,
       description: tripRow.description,
       coverImageUrl: tripRow.cover_image_url,
@@ -223,6 +243,7 @@ export async function fetchUserTripsWithMembers(
 
 export async function createTrip(userId: string, input: CreateTripInput): Promise<string> {
   const title = input.title.trim();
+  const origin = input.origin?.trim() ?? '';
   const destination = input.destination.trim();
   const description = input.description.trim();
   const emoji = input.emoji.trim() || '✈️';
@@ -253,24 +274,36 @@ export async function createTrip(userId: string, input: CreateTripInput): Promis
   }
 
   const supabase = getSupabaseClient();
+  const basePayload = {
+    owner_id: userId,
+    title,
+    destination,
+    description,
+    cover_image_url: coverImageUrl,
+    emoji,
+    start_date: input.startDate,
+    end_date: input.endDate,
+    currency,
+    status: 'planning' as const,
+    total_budget_minor: input.totalBudgetMinor,
+  };
+
   // Database trigger handle_new_trip_owner() automatically creates the owner row in trip_members.
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from('trips')
-    .insert({
-      owner_id: userId,
-      title,
-      destination,
-      description,
-      cover_image_url: coverImageUrl,
-      emoji,
-      start_date: input.startDate,
-      end_date: input.endDate,
-      currency,
-      status: 'planning',
-      total_budget_minor: input.totalBudgetMinor,
-    })
+    .insert({ ...basePayload, origin })
     .select('id')
     .single();
+
+  if (error && isMissingOriginColumnError(error)) {
+    const legacyInsert = await supabase
+      .from('trips')
+      .insert(basePayload)
+      .select('id')
+      .single();
+    data = legacyInsert.data;
+    error = legacyInsert.error;
+  }
 
   if (error) {
     throw new Error(error.message || 'Unable to create trip.');
@@ -286,6 +319,7 @@ export async function createTrip(userId: string, input: CreateTripInput): Promis
 
 export async function updateTrip(tripId: string, input: UpdateTripInput): Promise<void> {
   const title = input.title.trim();
+  const origin = input.origin?.trim() ?? '';
   const destination = input.destination.trim();
   const description = input.description.trim();
   const emoji = input.emoji.trim() || '✈️';
@@ -315,22 +349,35 @@ export async function updateTrip(tripId: string, input: UpdateTripInput): Promis
   }
 
   const supabase = getSupabaseClient();
-  const { data, error } = await supabase
+  const baseUpdate = {
+    title,
+    destination,
+    description,
+    cover_image_url: coverImageUrl,
+    emoji,
+    start_date: input.startDate,
+    end_date: input.endDate,
+    status: input.status,
+    total_budget_minor: input.totalBudgetMinor,
+  };
+
+  let { data, error } = await supabase
     .from('trips')
-    .update({
-      title,
-      destination,
-      description,
-      cover_image_url: coverImageUrl,
-      emoji,
-      start_date: input.startDate,
-      end_date: input.endDate,
-      status: input.status,
-      total_budget_minor: input.totalBudgetMinor,
-    })
+    .update({ ...baseUpdate, origin })
     .eq('id', tripId)
     .select('id')
     .maybeSingle();
+
+  if (error && isMissingOriginColumnError(error)) {
+    const legacyUpdate = await supabase
+      .from('trips')
+      .update(baseUpdate)
+      .eq('id', tripId)
+      .select('id')
+      .maybeSingle();
+    data = legacyUpdate.data;
+    error = legacyUpdate.error;
+  }
 
   if (error) {
     throw new Error(error.message || 'Unable to update trip details.');
@@ -338,5 +385,27 @@ export async function updateTrip(tripId: string, input: UpdateTripInput): Promis
 
   if (!data) {
     throw new Error('Unable to update this trip. Only active trip owners or admins can edit trip details.');
+  }
+}
+
+export async function updateTripStatus(tripId: string, status: TripStatus): Promise<void> {
+  if (status !== 'planning' && status !== 'ongoing' && status !== 'completed') {
+    throw new Error('Select a valid trip status.');
+  }
+
+  const supabase = getSupabaseClient();
+  const { data, error } = await supabase
+    .from('trips')
+    .update({ status })
+    .eq('id', tripId)
+    .select('id')
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(error.message || 'Unable to update trip status.');
+  }
+
+  if (!data) {
+    throw new Error('Only active trip owners or admins can change trip status.');
   }
 }

@@ -359,3 +359,26 @@ export async function reinstateTripMember(
     );
   }
 }
+
+export async function leaveTripMembership(
+  tripId: string,
+  leaveDate?: string | null,
+): Promise<string> {
+  const supabase = getSupabaseClient();
+  const trimmedLeaveDate = leaveDate?.trim() || null;
+
+  const { data, error } = await supabase.rpc('leave_trip', {
+    p_trip_id: tripId,
+    p_leave_date: trimmedLeaveDate,
+  });
+
+  if (error) {
+    throw mapMemberServiceError(error, 'Unable to leave this trip.');
+  }
+
+  if (typeof data !== 'string' || !data) {
+    throw new Error('Membership updated, but no member ID was returned.');
+  }
+
+  return data;
+}

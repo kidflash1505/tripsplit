@@ -102,7 +102,11 @@ export const TripCard: React.FC<TripCardProps> = ({
               </span>
               <span className="text-xs font-medium text-white/95 truncate flex items-center gap-1">
                 <MapPin className="w-3.5 h-3.5 text-white shrink-0" />
-                <span className="truncate">{trip.destination}</span>
+                <span className="truncate">
+                  {trip.origin.trim()
+                    ? `${trip.origin.trim()} → ${trip.destination}`
+                    : trip.destination}
+                </span>
               </span>
             </div>
             <span className="text-[11px] font-mono font-semibold text-white/90 bg-black/40 px-2 py-0.5 rounded-md shrink-0">
